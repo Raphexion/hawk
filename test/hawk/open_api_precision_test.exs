@@ -14,6 +14,51 @@ defmodule Hawk.OpenApiPrecisionTest do
     assert courses.schema.maximum == Videdal.Courses.Reader.max_page_size()
   end
 
+  test "collection parameters retain their order and query serialization contracts" do
+    spec = Hawk.OpenApi.spec([Videdal.Courses], title: "Videdal API") |> Hawk.Test.OpenApi.expand()
+    parameters = spec.paths["/courses"].get.parameters
+
+    assert Enum.map(parameters, & &1.name) == [
+             "include",
+             "sort",
+             "page[size]",
+             "page[number]",
+             "page[after]",
+             "page[total]",
+             "filter",
+             "fields"
+           ]
+
+    assert Enum.all?(parameters, &(&1.in == "query"))
+    fields = Enum.find(parameters, &(&1.name == "fields"))
+    assert fields.schema == %{type: "object", additionalProperties: %{type: "string"}}
+    refute Map.has_key?(fields, :style)
+    cursor = Enum.find(parameters, &(&1.name == "page[after]"))
+    assert cursor.schema == %{type: "string"}
+    assert cursor.description =~ "Cannot be combined with page[number]"
+  end
+
+  test "relationship parameters use presentation names while write IDs remain UUID-only" do
+    spec =
+      Hawk.OpenApi.spec([Videdal.Courses], title: "Videdal API", presentation: NonNullRelationshipPresentation)
+      |> Hawk.Test.OpenApi.expand()
+
+    for path <- ["/courses/{id}/relationships/{relationship}", "/courses/{id}/{relationship}"] do
+      [id, relationship | _] = spec.paths[path].get.parameters
+      assert id.name == "id"
+      assert id.required
+      assert id.schema == %{type: "string", format: "uuid"}
+      assert relationship.name == "relationship"
+      assert relationship.required
+      assert Enum.sort(relationship.schema.enum) == ["campus", "teacher"]
+    end
+
+    for operation <- [spec.paths["/courses/{id}"].patch, spec.paths["/courses/{id}"].delete] do
+      assert [id] = operation.parameters
+      assert id.schema == %{type: "string", format: "uuid"}
+    end
+  end
+
   test "required and nullable linkage are independent, including renamed relationships" do
     spec = Hawk.OpenApi.spec([Videdal.Courses], title: "Videdal API", presentation: NonNullRelationshipPresentation)
 

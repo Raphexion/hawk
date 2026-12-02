@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   preserving existing entrypoints, authorization, pagination, and responses.
 - Isolated JSON:API custom-action dispatch and dry-run rendering from the main
   controller, keeping domain action execution and HTTP response behavior unchanged.
+- Extracted OpenAPI query/path parameter generation into an internal module,
+  without changing generated specifications.
 
 ## [0.13.2] - 2026-12-02
 
