@@ -98,7 +98,15 @@ defmodule Hawk.Token.JWT do
     claims["iss"] == issuer and
       audience_match?(claims["aud"], audience) and
       valid_numeric_claim?(claims["iat"], now + 30) and
+      valid_not_before?(claims, now) and
       valid_numeric_claim?(claims["exp"], now, :future)
+  end
+
+  defp valid_not_before?(claims, now) do
+    case Map.fetch(claims, "nbf") do
+      :error -> true
+      {:ok, value} -> valid_numeric_claim?(value, now)
+    end
   end
 
   defp valid_numeric_claim?(value, upper_bound, direction \\ :past)

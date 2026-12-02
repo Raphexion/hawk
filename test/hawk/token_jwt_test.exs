@@ -70,6 +70,27 @@ defmodule Hawk.Token.JWTTest do
     refute_received :builder_called
   end
 
+  test "validates optional not-before claims before invoking the authority builder" do
+    now = System.system_time(:second)
+
+    builder = fn _, authority ->
+      send(self(), :builder_called)
+      authority
+    end
+
+    opts = Keyword.put(@opts, :authority_builder, builder)
+
+    for nbf <- [now + 3600, "invalid", nil] do
+      assert {:error, :invalid_token} = JWT.verify(token(%{"nbf" => nbf}), opts)
+      refute_received :builder_called
+    end
+
+    for claims <- [%{}, %{"nbf" => now - 60}, %{"nbf" => now}] do
+      assert {:ok, %Authority{}} = JWT.verify(token(claims), opts)
+      assert_received :builder_called
+    end
+  end
+
   test "rejects unrecognized roles before invoking the authority builder" do
     builder = fn _, authority ->
       send(self(), :builder_called)
