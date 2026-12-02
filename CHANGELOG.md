@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON:API requests reject empty include path segments with a 400 response
+  instead of crashing or silently accepting malformed paths.
 - Writer defaults preserve supplied string-keyed attributes, including false and
   null values, without evaluating unused defaults.
 - JWT verification rejects future or malformed optional `nbf` claims before

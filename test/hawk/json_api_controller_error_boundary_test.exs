@@ -30,6 +30,18 @@ defmodule Hawk.JsonApiControllerErrorBoundaryTest do
     assert error.detail == ~s(unknown sort column "teacher_id")
   end
 
+  test "empty include path segments return JSON:API 400 errors" do
+    for include <- [".", "..", ".teacher", "teacher.", "teacher..school", ",", "teacher,", ",teacher"] do
+      conn = ErrorBoundaryCoursesController.index(conn(@school_admin), %{"include" => include})
+
+      assert conn.status == 400
+      assert [error] = resp(conn).errors
+      assert error.status == "400"
+      assert error.code == "bad_request"
+      assert error.detail == "include paths must not contain empty segments"
+    end
+  end
+
   test "invalid pagination returns a JSON:API 400 error" do
     conn =
       ErrorBoundaryCoursesController.index(conn(@school_admin), %{

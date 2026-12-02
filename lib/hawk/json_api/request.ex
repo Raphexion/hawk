@@ -616,8 +616,8 @@ defmodule Hawk.JsonApi.Request do
 
   defp parse_include(include, reader, model, authority, presentation) when is_binary(include) do
     include
-    |> String.split(",", trim: true)
-    |> Enum.map(&String.split(&1, ".", trim: true))
+    |> String.split(",")
+    |> Enum.map(&include_segments!/1)
     |> Enum.map(&include_path_to_preload(&1, reader, model, authority, presentation))
     |> Enum.reduce([], &merge_preload/2)
     |> Enum.reverse()
@@ -625,6 +625,16 @@ defmodule Hawk.JsonApi.Request do
 
   defp parse_include(_include, _reader, _model, _authority, _presentation),
     do: raise(ArgumentError, "include must be a string")
+
+  defp include_segments!(path) do
+    segments = String.split(path, ".")
+
+    if "" in segments do
+      raise ArgumentError, "include paths must not contain empty segments"
+    end
+
+    segments
+  end
 
   defp include_path_to_preload([segment], reader, model, authority, presentation) do
     include_atom!(segment, reader, model, authority, presentation)
