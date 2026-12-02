@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Shortened the README around one complete resource example. Detailed reference
   material now lives in linked topic guides, also included in generated docs.
+- Isolated JSON:API relationship endpoints in an internal controller module,
+  preserving existing entrypoints, authorization, pagination, and responses.
 
 ## [0.13.2] - 2026-12-02
 

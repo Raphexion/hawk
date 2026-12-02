@@ -100,6 +100,48 @@ defmodule Hawk.JsonApiRelationshipEndpointTest do
     assert grade_doc.id == grade.id
   end
 
+  test "both endpoints hide inaccessible parents for to-one and to-many relationships" do
+    school = insert(:school)
+    teacher = insert(:teacher, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: teacher.id)
+    other_school = insert(:school)
+    authority = Authority.new(:school_admin, Ecto.UUID.generate(), scopes: %{school_id: other_school.id})
+
+    for endpoint <- [:relationship, :related], relationship <- ["teacher", "grades"] do
+      response = apply(Controller, endpoint, [conn(authority), %{"id" => course.id, "relationship" => relationship}])
+
+      assert response.status == 404
+
+      assert resp(response) == %{
+               errors: [%{status: "404", code: "not_found", title: "Not found", detail: "course was not found"}]
+             }
+    end
+  end
+
+  test "both to-many endpoints scope linkage, resources, and totals through the related policy" do
+    school = insert(:school)
+    teacher = insert(:teacher, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: teacher.id)
+    student = insert(:student, school_id: school.id)
+    other_student = insert(:student, school_id: school.id)
+    visible = insert(:grade, school_id: school.id, course_id: course.id, student_id: student.id)
+    insert(:grade, school_id: school.id, course_id: course.id, student_id: other_student.id)
+    authority = Authority.new(:student, student.id, scopes: %{school_id: school.id, student_id: student.id})
+
+    for endpoint <- [:relationship, :related] do
+      response =
+        apply(Controller, endpoint, [
+          conn(authority),
+          %{"id" => course.id, "relationship" => "grades", "page" => %{"size" => "1", "total" => "true"}}
+        ])
+
+      assert response.status == 200
+      assert [%{id: id, type: "grades"}] = resp(response).data
+      assert id == visible.id
+      assert resp(response).meta.page == %{size: 1, number: 1, count: 1, total_count: 1}
+    end
+  end
+
   test "relationship endpoints return not found for unknown relationships" do
     hostile = "hawk_hostile_relationship_#{System.unique_integer([:positive])}"
     course_id = Videdal.course_id()

@@ -1,7 +1,7 @@
 defmodule Hawk.JsonApi.ControllerSupport do
   @moduledoc false
 
-  alias Hawk.JsonApi.Request
+  alias Hawk.JsonApi.{Request, Schema}
 
   @json_api_parameters ["ext", "profile"]
   @accept_parameters ["ext", "profile", "q"]
@@ -46,6 +46,23 @@ defmodule Hawk.JsonApi.ControllerSupport do
     message
     |> Hawk.Error.bad_request()
     |> then(&Hawk.Errors.to_json_api(presentation, &1))
+  end
+
+  def read_select(resource, model, authority, fields, presentation) do
+    model
+    |> Schema.metadata(presentation)
+    |> then(&Schema.select_fields(model, &1, authority, fields, Schema.identity_for_facade(resource)))
+  end
+
+  def not_found(resource) do
+    name =
+      resource |> Module.split() |> List.last() |> Macro.underscore() |> String.trim_trailing("s")
+
+    %{
+      errors: [
+        %{status: "404", code: "not_found", title: "Not found", detail: "#{name} was not found"}
+      ]
+    }
   end
 
   defp negotiate_media_type(conn, presentation) do
