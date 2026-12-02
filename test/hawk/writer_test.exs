@@ -92,6 +92,26 @@ defmodule Hawk.WriterTest do
       assert context.attrs == %{name: "Ada", active: false, school_id: @school_id}
     end
 
+    test "preserves supplied string-keyed attrs without evaluating defaults" do
+      for value <- [false, nil, "supplied"] do
+        context =
+          %Student{}
+          |> context(%{"active" => value})
+          |> Writer.defaults(active: fn -> flunk("default must not be evaluated") end)
+
+        assert context.attrs == %{"active" => value}
+      end
+    end
+
+    test "adds missing defaults using string keys for string-keyed attrs" do
+      context =
+        %Student{}
+        |> context(%{"name" => "Ada"})
+        |> Writer.defaults(active: true)
+
+      assert context.attrs == %{"name" => "Ada", "active" => true}
+    end
+
     test "evaluates zero-arity function defaults only when used" do
       context =
         %Student{}

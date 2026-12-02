@@ -193,10 +193,9 @@ defmodule Hawk.Writer do
     end)
   end
 
-  defp put_default(attrs, key, _value, _context) when is_map_key(attrs, key), do: attrs
-
   defp put_default(attrs, key, value, context) do
-    Map.put(attrs, default_key(attrs, key), resolve_default(value, context))
+    key = default_key(attrs, key)
+    Map.put_new_lazy(attrs, key, fn -> resolve_default(value, context) end)
   end
 
   defp resolve_default(value, _context) when is_function(value, 0), do: value.()

@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Writer defaults preserve supplied string-keyed attributes, including false and
+  null values, without evaluating unused defaults.
 - JWT verification rejects future or malformed optional `nbf` claims before
   invoking the authority builder.
 - OpenAPI page-size schemas now expose per-reader defaults and maximum sizes,
