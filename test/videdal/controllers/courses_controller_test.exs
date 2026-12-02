@@ -476,6 +476,62 @@ defmodule Videdal.Controllers.CoursesControllerDryRunTest do
     assert Repo.get!(Course, course.id).title == "Math"
   end
 
+  test "unknown actions have the same error in commit and dry-run modes" do
+    school = insert(:school)
+    teacher = insert(:teacher, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: teacher.id)
+
+    for dry_run <- [false, true] do
+      response =
+        CoursesController.hawk_action(conn(@authority), %{
+          "id" => course.id,
+          "action" => "unknown-action",
+          "dry-run" => dry_run,
+          "meta" => %{}
+        })
+
+      assert response.status == 404
+
+      assert Jason.decode!(response.resp_body) == %{
+               "errors" => [
+                 %{
+                   "status" => "404",
+                   "code" => "action_not_found",
+                   "title" => "Not found",
+                   "detail" => "unknown-action is not a supported action for course"
+                 }
+               ]
+             }
+    end
+  end
+
+  test "commit and dry-run actions cannot reach an inaccessible parent" do
+    school = insert(:school)
+    teacher = insert(:teacher, school_id: school.id)
+    student = insert(:student, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: teacher.id, title: "Math")
+    other_school = insert(:school)
+    authority = Authority.new(:school_admin, Ecto.UUID.generate(), scopes: %{school_id: other_school.id})
+
+    for dry_run <- [false, true] do
+      response =
+        CoursesController.hawk_action(conn(authority), %{
+          "id" => course.id,
+          "action" => "submit-grade",
+          "dry-run" => dry_run,
+          "meta" => %{"score" => 7, "student_id" => student.id}
+        })
+
+      assert response.status == 404
+
+      assert [%{"code" => "not_found", "detail" => "course was not found"}] =
+               Jason.decode!(response.resp_body)["errors"]
+
+      assert Repo.all(Grade) == []
+      assert Repo.get!(Course, course.id).title == "Math"
+    end
+  end
+
   test "submit-grade dry-run returns 200 when all params are valid" do
     school = insert(:school)
     teacher = insert(:teacher, school_id: school.id)
@@ -491,7 +547,9 @@ defmodule Videdal.Controllers.CoursesControllerDryRunTest do
       })
 
     assert conn.status == 200
+    assert Jason.decode!(conn.resp_body) == %{"data" => nil, "meta" => %{"dry-run" => true}}
     assert Repo.all(Grade) == []
+    assert Repo.get!(Course, course.id).title == "Math"
   end
 
   test "submit-grade without dry-run commits" do
@@ -511,6 +569,11 @@ defmodule Videdal.Controllers.CoursesControllerDryRunTest do
     assert [grade] = Repo.all(Grade)
     assert grade.score == 7
     assert Repo.get!(Course, course.id).title == "Math (graded)"
+    body = Jason.decode!(conn.resp_body)
+    assert body["data"]["type"] == "courses"
+    assert body["data"]["id"] == course.id
+    assert body["data"]["attributes"]["title"] == "Math (graded)"
+    refute Map.has_key?(body, "included")
   end
 
   test "a run-only action dry-run is rejected with 400" do

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   material now lives in linked topic guides, also included in generated docs.
 - Isolated JSON:API relationship endpoints in an internal controller module,
   preserving existing entrypoints, authorization, pagination, and responses.
+- Isolated JSON:API custom-action dispatch and dry-run rendering from the main
+  controller, keeping domain action execution and HTTP response behavior unchanged.
 
 ## [0.13.2] - 2026-12-02
 

@@ -1,7 +1,7 @@
 defmodule Hawk.JsonApi.ControllerSupport do
   @moduledoc false
 
-  alias Hawk.JsonApi.{Request, Schema}
+  alias Hawk.JsonApi.{Document, Request, Schema}
 
   @json_api_parameters ["ext", "profile"]
   @accept_parameters ["ext", "profile", "q"]
@@ -47,6 +47,30 @@ defmodule Hawk.JsonApi.ControllerSupport do
     |> Hawk.Error.bad_request()
     |> then(&Hawk.Errors.to_json_api(presentation, &1))
   end
+
+  def respond({:ok, returned_model}, conn, resource, _model, status) do
+    json(
+      conn,
+      status,
+      Document.document(returned_model,
+        links: true,
+        authority: Map.get(conn.assigns, :hawk_authority, Hawk.Authority.public()),
+        context: request_context(conn),
+        presentation: presentation(conn, resource)
+      )
+    )
+  end
+
+  def respond(:ok, conn, _resource, _model, status), do: json(conn, status, %{data: nil})
+
+  def respond({:not_authorized, _context} = result, conn, resource, _model, _status),
+    do: json(conn, 403, Hawk.Errors.to_json_api(presentation(conn, resource), result))
+
+  def respond({:invalid, _context} = result, conn, resource, _model, _status),
+    do: json(conn, 422, Hawk.Errors.to_json_api(presentation(conn, resource), result))
+
+  def respond({:error, _message} = result, conn, resource, _model, _status),
+    do: json(conn, 500, Hawk.Errors.to_json_api(presentation(conn, resource), result))
 
   def read_select(resource, model, authority, fields, presentation) do
     model

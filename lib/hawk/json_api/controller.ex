@@ -10,10 +10,10 @@ defmodule Hawk.JsonApi.Controller do
   otherwise Hawk returns `406`.
   """
 
-  import Hawk.JsonApi.ControllerSupport, only: [not_found: 1, read_select: 5]
+  import Hawk.JsonApi.ControllerSupport, only: [not_found: 1, read_select: 5, respond: 5]
 
   alias Hawk.JsonApi.Controller, as: JsonApiController
-  alias Hawk.JsonApi.Controller.Relationships
+  alias Hawk.JsonApi.Controller.{Actions, Relationships}
   alias Hawk.JsonApi.{ControllerSupport, Document, Request}
 
   @doc """
@@ -287,12 +287,6 @@ defmodule Hawk.JsonApi.Controller do
 
   defp model_module(%module{}), do: module
 
-  defp primary_result(results, primary_model) do
-    Enum.find_value(results, fn {_name, value} ->
-      if is_struct(value, primary_model), do: value
-    end)
-  end
-
   @doc false
   def create(conn, resource, model, params, public? \\ false) do
     with_error_boundary(conn, fn ->
@@ -364,38 +358,7 @@ defmodule Hawk.JsonApi.Controller do
   end
 
   @doc false
-  def action(
-        conn,
-        resource,
-        _model,
-        %{"id" => id, "action" => action_name} = params,
-        public? \\ false
-      ) do
-    do_action(conn, resource, id, action_name, params, public?)
-  end
-
-  defp do_action(conn, resource, id, action_name, params, public?) do
-    with_error_boundary(conn, fn ->
-      Request.validate_action_document!(params)
-      authority = authority!(conn, public?)
-      context = request_context(conn)
-      identity = Hawk.JsonApi.Schema.identity_for_facade(resource)
-      deleted = if Hawk.Actions.lifecycle_action?(resource, action_name), do: :only, else: :exclude
-
-      case resource.one(
-             authority: authority,
-             context: context,
-             filter: %{identity => normalize_id(id)},
-             deleted: deleted
-           ) do
-        {:ok, existing} ->
-          respond_action(conn, resource, action_name, existing, params, authority)
-
-        :not_found ->
-          json(conn, 404, not_found(resource))
-      end
-    end)
-  end
+  defdelegate action(conn, resource, model, params, public? \\ false), to: Actions
 
   @doc false
   defdelegate relationship(conn, resource, model, reader, params, public? \\ false), to: Relationships
@@ -433,163 +396,11 @@ defmodule Hawk.JsonApi.Controller do
 
   defp maybe_put_total_count(document_opts, _resource, _opts, _result), do: document_opts
 
-  defp respond_action(conn, resource, action_name, existing, params, authority) do
-    if dry_run?(params) do
-      respond_action_dry_run(conn, resource, action_name, existing, Map.get(params, "meta", %{}), authority)
-    else
-      dispatch_action(conn, resource, action_name, existing, Map.get(params, "meta", %{}), authority)
-    end
-  end
-
-  defp dispatch_action(conn, resource, action_name, existing, meta, authority) do
-    case Hawk.Actions.dispatch(resource, action_name, existing, meta, authority) do
-      :unknown_action ->
-        json(conn, 404, action_not_found(resource, action_name))
-
-      {:ok, results} when is_map(results) and not is_struct(results) ->
-        # A two-phase Action returns a map of step name to model. Render the
-        # primary resource (the one the action is anchored to) as the JSON:API
-        # document; secondary effects are not inlined here.
-        primary = primary_result(results, resource.__hawk_resource__(:model))
-        respond({:ok, primary}, conn, resource, model_module(existing), 200)
-
-      result ->
-        respond(result, conn, resource, model_module(existing), 200)
-    end
-  end
-
-  defp dry_run?(params) do
-    case Map.get(params, "dry-run") do
-      nil -> false
-      value when value in [true, "true", "1", 1] -> true
-      _ -> false
-    end
-  end
-
-  defp respond_action_dry_run(conn, resource, action_name, existing, meta, authority) do
-    actions_module = Hawk.Actions.actions_module(resource)
-
-    with module when is_atom(module) and module != false <- actions_module,
-         {:ok, actions} <- fetch_actions(module),
-         {:ok, metadata} <- Map.fetch(actions, action_name) do
-      change_fn = change_handler_fn(metadata)
-
-      cond do
-        function_exported?(module, change_fn, 3) ->
-          changesets =
-            apply(module, change_fn, [
-              existing,
-              Hawk.Actions.atomize_params(meta, metadata),
-              authority
-            ])
-
-          render_dry_run(conn, changesets)
-
-        metadata.build == nil ->
-          json(
-            conn,
-            400,
-            ControllerSupport.bad_request(
-              ControllerSupport.presentation(conn, resource),
-              "action #{inspect(action_name)} is run-only and does not support dry-run"
-            )
-          )
-
-        true ->
-          json(conn, 404, action_not_found(resource, action_name))
-      end
-    else
-      _ -> json(conn, 404, action_not_found(resource, action_name))
-    end
-  end
-
-  defp change_handler_fn(%{change_handler: handler}), do: String.to_atom("#{handler}_change")
-  defp change_handler_fn(%{handler: handler}), do: String.to_atom("#{handler}_change")
-
-  defp fetch_actions(actions_module) do
-    if function_exported?(actions_module, :__hawk_actions__, 0) do
-      {:ok, actions_module.__hawk_actions__()}
-    else
-      :error
-    end
-  end
-
-  defp render_dry_run(conn, changesets) do
-    errors = Enum.flat_map(changesets, &dry_run_errors/1)
-
-    if errors == [],
-      do: json(conn, 200, %{data: nil, meta: %{"dry-run": true}}),
-      else: json(conn, 422, %{errors: errors})
-  end
-
-  defp dry_run_errors({step, changeset}) do
-    changeset
-    |> Ecto.Changeset.traverse_errors(&error_detail/1)
-    |> Enum.flat_map(fn {field, messages} ->
-      Enum.map(
-        messages,
-        &%{
-          status: "422",
-          code: "invalid",
-          title: "Validation error",
-          detail: &1,
-          source: %{pointer: "/data/#{step}/#{field}"}
-        }
-      )
-    end)
-  end
-
-  defp error_detail({message, opts}) do
-    Enum.reduce(opts, message, fn {key, value}, acc ->
-      String.replace(acc, "%{#{key}}", to_string(value), global: false)
-    end)
-  end
-
-  defp respond({:ok, returned_model}, conn, resource, _model, status) do
-    json(
-      conn,
-      status,
-      Document.document(returned_model,
-        links: true,
-        authority: Map.get(conn.assigns, :hawk_authority, Hawk.Authority.public()),
-        context: request_context(conn),
-        presentation: ControllerSupport.presentation(conn, resource)
-      )
-    )
-  end
-
-  defp respond(:ok, conn, _resource, _model, status), do: json(conn, status, %{data: nil})
-
-  defp respond({:not_authorized, _context} = result, conn, resource, _model, _status),
-    do: json(conn, 403, Hawk.Errors.to_json_api(ControllerSupport.presentation(conn, resource), result))
-
-  defp respond({:invalid, _context} = result, conn, resource, _model, _status),
-    do: json(conn, 422, Hawk.Errors.to_json_api(ControllerSupport.presentation(conn, resource), result))
-
-  defp respond({:error, _message} = result, conn, resource, _model, _status),
-    do: json(conn, 500, Hawk.Errors.to_json_api(ControllerSupport.presentation(conn, resource), result))
-
   defp with_error_boundary(conn, fun), do: ControllerSupport.with_error_boundary(conn, fun)
   defp authority!(conn, public?), do: ControllerSupport.authority!(conn, public?)
   defp request_context(conn), do: ControllerSupport.request_context(conn)
   defp json(conn, status, body), do: ControllerSupport.json(conn, status, body)
   defp no_content(conn), do: ControllerSupport.no_content(conn)
-
-  defp action_not_found(resource, action_name) do
-    name =
-      resource |> Module.split() |> List.last() |> Macro.underscore() |> String.trim_trailing("s")
-
-    %{
-      errors: [
-        %{
-          status: "404",
-          code: "action_not_found",
-          title: "Not found",
-          detail: "#{action_name} is not a supported action for #{name}"
-        }
-      ]
-    }
-  end
 
   defp normalize_id(id), do: Request.validate_uuid!(id)
 end
