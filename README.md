@@ -44,7 +44,7 @@ moving quickly:
 ```elixir
 def deps do
   [
-    {:hawk, github: "Raphexion/hawk", tag: "v0.13.1"}
+    {:hawk, github: "Raphexion/hawk", tag: "v0.13.2"}
   ]
 end
 ```
