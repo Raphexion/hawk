@@ -39,6 +39,6 @@ defmodule Hawk do
     * `mix hawk.openapi` — generate an OpenAPI spec from discovered resources.
     * `mix hawk.plans.spec` — generate the plan-operation manifest for AI-authored batches.
 
-  See the README for the full golden path and `docs/` for the design notes.
+  See the README for a complete resource example and `guides/` for topic guides.
   """
 end

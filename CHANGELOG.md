@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Shortened the README around one complete resource example. Detailed reference
+  material now lives in linked topic guides, also included in generated docs.
+
 ## [0.13.2] - 2026-12-02
 
 ### Added

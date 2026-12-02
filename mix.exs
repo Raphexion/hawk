@@ -42,7 +42,20 @@ defmodule Hawk.MixProject do
     [
       main: "Hawk",
       source_url: @source_url,
+      # Release history intentionally references removed APIs.
+      skip_undefined_reference_warnings_on: ["CHANGELOG.md"],
       extras: [
+        "README.md",
+        "CHANGELOG.md",
+        "guides/resources.md",
+        "guides/json-api.md",
+        "guides/live-view.md",
+        "guides/authentication.md",
+        "guides/real-time.md",
+        "guides/openapi.md",
+        "guides/queries-and-actions.md",
+        "guides/development.md",
+        "guides/contributing.md",
         "guides/preserves-roots.md",
         "guides/access-token-authentication.md"
       ],
