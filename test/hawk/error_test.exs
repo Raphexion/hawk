@@ -13,6 +13,21 @@ defmodule Hawk.ErrorTest do
   @student_id Videdal.student_id()
   @teacher_id Videdal.teacher_id()
 
+  test "constructors build JSON:API error objects" do
+    assert Hawk.Error.invalid_attribute(:title, "can't be blank") == %Hawk.Error{
+             status: 422,
+             code: :invalid,
+             title: "Invalid attribute",
+             detail: "can't be blank",
+             source: %{pointer: "/data/attributes/title"}
+           }
+
+    assert Hawk.Error.invalid("/data/relationships/teacher", "does not exist").title == "Invalid relationship"
+    assert Hawk.Error.invalid("/data/attributes/title", "is invalid").title == "Invalid attribute"
+
+    assert Hawk.Error.error("boom") == %Hawk.Error{status: 500, code: :error, title: "Error", detail: "boom"}
+  end
+
   test "unauthorized writer results carry a canonical operation-aware error" do
     grade = %Grade{
       id: @grade_id,
