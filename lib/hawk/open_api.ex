@@ -4,6 +4,8 @@ defmodule Hawk.OpenApi do
   """
 
   alias Hawk.JsonApi.Routes
+  import Hawk.OpenApi.Maps, only: [put_optional: 4]
+
   alias Hawk.OpenApi.{Parameters, Schemas}
 
   @doc """
@@ -51,8 +53,8 @@ defmodule Hawk.OpenApi do
         version: Keyword.get(opts, :version, "1.0.0")
       }
       |> maybe_put_license(Keyword.get(opts, :license))
-      |> put_metadata(Map.new(opts), :description, :description)
-      |> put_metadata(Map.new(opts), :contact, :contact)
+      |> put_optional(:description, Map.new(opts), :description)
+      |> put_optional(:contact, Map.new(opts), :contact)
 
     components =
       %{schemas: Schemas.components(resources)}
@@ -302,7 +304,7 @@ defmodule Hawk.OpenApi do
   defp operation_metadata(resource) do
     %{}
     |> Map.put(:tags, [Map.get(resource.json_api, :tag, resource.json_api.type)])
-    |> put_metadata(resource.json_api, :group, :"x-resource-group")
+    |> put_optional(:"x-resource-group", resource.json_api, :group)
     |> Map.put(:description, Map.get(resource.json_api, :doc, "JSON:API operations for #{resource.json_api.type}."))
     |> Map.put(:"x-resource-type", resource.json_api.type)
   end
@@ -384,13 +386,5 @@ defmodule Hawk.OpenApi do
     Map.get_lazy(resource.json_api, :name, fn ->
       resource.model |> Module.split() |> List.last() |> Macro.underscore() |> String.replace("_", "-")
     end)
-  end
-
-  defp put_metadata(target, source, source_key, target_key, transform \\ & &1) do
-    case Map.fetch(source, source_key) do
-      {:ok, nil} -> target
-      {:ok, value} -> Map.put(target, target_key, transform.(value))
-      :error -> target
-    end
   end
 end

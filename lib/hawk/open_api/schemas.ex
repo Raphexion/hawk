@@ -4,6 +4,8 @@ defmodule Hawk.OpenApi.Schemas do
   # Builds JSON Schema documents and reusable schemas from normalized resources.
   # Routing, HTTP operations, and component extraction stay in Hawk.OpenApi.
 
+  import Hawk.OpenApi.Maps, only: [put_optional: 4]
+
   def data_schema(resource), do: document_schema(schema_ref(resource))
 
   defp document_schema(data) do
@@ -444,14 +446,6 @@ defmodule Hawk.OpenApi.Schemas do
 
   defp schema_name(resource) do
     resource.model |> Module.split() |> List.last() |> Kernel.<>("Resource") |> String.to_atom()
-  end
-
-  defp put_optional(target, key, source, source_key) do
-    case Map.fetch(source, source_key) do
-      {:ok, nil} -> target
-      {:ok, value} -> Map.put(target, key, value)
-      :error -> target
-    end
   end
 
   defp put_schema_example(schema, metadata) do
