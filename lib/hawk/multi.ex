@@ -368,48 +368,34 @@ defmodule Hawk.Multi do
     do: {:error, :transaction, message, %{}}
 
   defp run_step(%{op: :create, resource: resource, attrs: attrs, authority: authority}, _results) do
-    case resource.create(attrs, authority) do
-      {:ok, model} -> {:ok, model}
-      {:invalid, context} -> {:error, {:invalid, context}}
-      {:not_authorized, context} -> {:error, {:not_authorized, context}}
-      {:error, message} -> {:error, {:error, message}}
-    end
+    step_result(resource.create(attrs, authority))
   end
 
   defp run_step(%{op: :update, resource: resource, model: model, attrs: attrs, authority: authority}, _results) do
-    case resource.update(model, attrs, authority) do
-      {:ok, model} -> {:ok, model}
-      {:invalid, context} -> {:error, {:invalid, context}}
-      {:not_authorized, context} -> {:error, {:not_authorized, context}}
-      {:error, message} -> {:error, {:error, message}}
-    end
+    step_result(resource.update(model, attrs, authority))
   end
 
   defp run_step(%{op: :delete, resource: resource, model: model, authority: authority}, _results) do
-    case resource.delete(model, authority) do
-      {:ok, model} -> {:ok, model}
-      :ok -> {:ok, nil}
-      {:invalid, context} -> {:error, {:invalid, context}}
-      {:not_authorized, context} -> {:error, {:not_authorized, context}}
-      {:error, message} -> {:error, {:error, message}}
-    end
+    step_result(resource.delete(model, authority))
   end
 
   defp run_step(
          %{op: :action, resource: resource, model: model, action: action, params: params, authority: authority},
          _results
        ) do
-    case resource.action(action, model, params, authority) do
-      {:ok, model} -> {:ok, model}
-      :ok -> {:ok, nil}
-      :unknown_action -> {:error, :unknown_action}
-      {:invalid, context} -> {:error, {:invalid, context}}
-      {:not_authorized, context} -> {:error, {:not_authorized, context}}
-      {:error, message} -> {:error, {:error, message}}
-    end
+    step_result(resource.action(action, model, params, authority))
   end
 
   defp run_step(%{op: :run, fun: fun}, results) do
     fun.(results)
   end
+
+  # Maps a resource facade result to a step result; the error value is what
+  # execute/3 reports for the failed step.
+  defp step_result({:ok, model}), do: {:ok, model}
+  defp step_result(:ok), do: {:ok, nil}
+  defp step_result(:unknown_action), do: {:error, :unknown_action}
+  defp step_result({:invalid, context}), do: {:error, {:invalid, context}}
+  defp step_result({:not_authorized, context}), do: {:error, {:not_authorized, context}}
+  defp step_result({:error, message}), do: {:error, {:error, message}}
 end

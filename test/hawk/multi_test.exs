@@ -10,6 +10,23 @@ defmodule Hawk.MultiTest do
     def repo, do: :foreign_repo
   end
 
+  defmodule StubReader do
+    @moduledoc false
+    def repo, do: Videdal.Repo
+  end
+
+  # A facade whose writes return whatever the test put in the process
+  # dictionary, to drive every result shape through Multi.execute/2.
+  defmodule StubResource do
+    @moduledoc false
+    def __hawk_resource__(:reader), do: Hawk.MultiTest.StubReader
+    def __hawk_resource__(_), do: nil
+    def create(_attrs, _authority), do: Process.get(:stub_result)
+    def update(_model, _attrs, _authority), do: Process.get(:stub_result)
+    def delete(_model, _authority), do: Process.get(:stub_result)
+    def action(_action, _model, _params, _authority), do: Process.get(:stub_result)
+  end
+
   defp temporary_facade(reader) do
     name = Module.concat(__MODULE__, "Facade#{:erlang.unique_integer([:positive])}")
 
@@ -307,6 +324,54 @@ defmodule Hawk.MultiTest do
 
       assert {:error, :fail, :deliberate_failure, prior} = result
       assert Map.has_key?(prior, :course)
+    end
+  end
+
+  describe "execute/2 facade results" do
+    @ops [:create, :update, :delete, :action]
+
+    defp add_stub_step(multi, :create), do: Multi.create(multi, :step, StubResource, %{}, @authority)
+
+    defp add_stub_step(multi, :update),
+      do: Multi.update(multi, :step, StubResource, %Videdal.Course{}, %{}, @authority)
+
+    defp add_stub_step(multi, :delete), do: Multi.delete(multi, :step, StubResource, %Videdal.Course{}, @authority)
+
+    defp add_stub_step(multi, :action),
+      do: Multi.action(multi, :step, StubResource, %Videdal.Course{}, "publish", %{}, @authority)
+
+    defp execute_stub(op, result) do
+      Process.put(:stub_result, result)
+
+      Multi.new()
+      |> Multi.run(:before, fn _ -> {:ok, 1} end)
+      |> add_stub_step(op)
+      |> Multi.execute(Videdal.Repo)
+    end
+
+    test "failures halt the step with the facade's reason and the prior results" do
+      for op <- @ops,
+          {result, reason} <- [
+            {{:invalid, :ctx}, {:invalid, :ctx}},
+            {{:not_authorized, :ctx}, {:not_authorized, :ctx}},
+            {{:error, "boom"}, {:error, "boom"}}
+          ] do
+        assert execute_stub(op, result) == {:error, :step, reason, %{before: 1}}
+      end
+    end
+
+    test "successful writes record the model, or nil for a bare :ok" do
+      for op <- @ops do
+        assert {:ok, %{step: :model}} = execute_stub(op, {:ok, :model})
+      end
+
+      for op <- [:delete, :action] do
+        assert {:ok, %{step: nil}} = execute_stub(op, :ok)
+      end
+    end
+
+    test "an unknown action fails the step" do
+      assert execute_stub(:action, :unknown_action) == {:error, :step, :unknown_action, %{before: 1}}
     end
   end
 end
