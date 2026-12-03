@@ -6,18 +6,6 @@
   </picture>
 </p>
 
-<p align="center">
-Hawk is an independent project developed on my own time, with support from
-<a href="https://github.com/landfolk">Landfolk</a>. Landfolk provided encouragement,
-a strong engineering environment, and AI tooling that helped make this work possible.
-The project direction, implementation choices, and any remaining rough edges are my own.
-</p>
-
-<p align="center">
-If you are interested in AI-assisted software development and thoughtful product engineering,
-see <a href="https://github.com/landfolk/jobs">Landfolk Jobs</a>.
-</p>
-
 # Hawk
 
 Policy-safe Ecto resources shared by JSON:API and Phoenix LiveView.
