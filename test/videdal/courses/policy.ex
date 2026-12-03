@@ -3,6 +3,11 @@ defmodule Videdal.Courses.Policy do
 
   @moduledoc """
   Authorization policy for the Videdal `Courses` resource.
+
+  Visitors (`:public`) browse the whole course catalogue. Once signed in, a
+  user works within their own school, so school roles see only that school's
+  courses (and teachers only their own). Signed-in roles never inherit what
+  `:public` can see: each role states the view it should work with.
   """
 
   read do

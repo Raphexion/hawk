@@ -154,7 +154,9 @@ end
 `public` is the anonymous visitor: readonly, not system access, and still
 subject to the resource policy. It matches only visitors. Signed-in roles do not
 inherit it, so in this example a teacher sees only their own courses even
-though a visitor sees every course. Grant each role what it should see.
+though a visitor sees every course. That is intentional: a visitor browses the
+catalogue, while a signed-in user works within the courses that are theirs.
+Grant each role the view it should work with.
 
 `read(:all)` grants every role the application lists once in
 `config :hawk, :read_all, [...]`. See
