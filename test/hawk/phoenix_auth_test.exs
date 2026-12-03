@@ -80,6 +80,78 @@ defmodule Hawk.PhoenixAuthTest do
     assert %Authority{role: :teacher, scopes: %{teacher_id: 12}} = socket.assigns.hawk_authority
   end
 
+  @authority {PhoenixAuth, :authority_from_scope, [[role_path: [:role], scopes: [school_id: [:school_id]]]]}
+
+  defp call_with_header(headers, opts \\ []) do
+    conn = %{assigns: Keyword.get(opts, :assigns, %{}), req_headers: headers}
+    PhoenixAuth.call(conn, authority: @authority, bearer: [accounts: Accounts, scope: Scope])
+  end
+
+  test "a user whose role resolves to nil becomes public authority instead of crashing" do
+    scope = Scope.for_user(%User{id: 12, role: nil})
+
+    assert %Authority{role: :public, public?: true, readonly?: true} =
+             PhoenixAuth.authority_from_scope(scope, role_path: [:role])
+  end
+
+  test "role :system builds a system authority" do
+    scope = Scope.for_user(%User{id: 1, role: "system"})
+
+    assert %Authority{role: :system, identity: 1} =
+             PhoenixAuth.authority_from_scope(scope, role_path: [:role])
+  end
+
+  test "role resolver and the default role are used when no role_path is given" do
+    user = %User{id: 3, role: "ignored"}
+
+    assert %Authority{role: :admin, identity: 3} =
+             PhoenixAuth.authority_from_scope(Scope.for_user(user), role: fn %User{} -> "admin" end)
+
+    assert %Authority{role: :user, identity: 3} = PhoenixAuth.authority_from_scope(Scope.for_user(user), [])
+  end
+
+  test "plug falls back to public authority without a usable bearer token" do
+    for headers <- [
+          [],
+          [{"authorization", "Bearer " <> Base.url_encode64("wrong-token", padding: false)}],
+          [{"authorization", "Basic dXNlcjpwYXNz"}],
+          [{"authorization", "Bearer"}]
+        ] do
+      conn = call_with_header(headers)
+
+      assert %Authority{role: :public, public?: true} = conn.assigns.hawk_authority
+      refute Map.has_key?(conn.assigns, :current_scope)
+    end
+  end
+
+  test "plug accepts a lowercase bearer scheme and a header name in any case" do
+    token = Base.url_encode64("valid-token", padding: false)
+
+    for headers <- [[{"authorization", "bearer #{token}"}], [{"Authorization", "Bearer  #{token} "}]] do
+      assert %Authority{role: :teacher} = call_with_header(headers).assigns.hawk_authority
+    end
+  end
+
+  test "plug keeps an existing authority and prefers an existing scope over the bearer token" do
+    existing = Authority.new(:admin, 1)
+    token = Base.url_encode64("valid-token", padding: false)
+    bearer = [{"authorization", "Bearer #{token}"}]
+
+    assert call_with_header(bearer, assigns: %{hawk_authority: existing}).assigns.hawk_authority == existing
+
+    scope = Scope.for_user(%User{id: 5, role: "student", school_id: 9})
+    conn = call_with_header(bearer, assigns: %{current_scope: scope})
+
+    assert conn.assigns.current_scope == scope
+    assert %Authority{role: :student, identity: 5} = conn.assigns.hawk_authority
+  end
+
+  test "plug requires an :authority resolver" do
+    assert_raise ArgumentError, ~r/requires :authority/, fn ->
+      PhoenixAuth.call(%{assigns: %{}, req_headers: []}, [])
+    end
+  end
+
   test "normalize_role resolves a role string whose atom is not yet loaded" do
     # Use a deliberately-unique role string that no other code path loads as an
     # atom, so `String.to_existing_atom/1` would fail in isolation. The auth

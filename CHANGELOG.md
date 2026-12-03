@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenAPI relationship path enums and relationship document unions are now
   ordered by relationship name, so generated specifications are stable across
   builds.
+- `Hawk.PhoenixAuth.authority_from_scope/2` now returns public authority for a
+  signed-in user whose role resolves to `nil`, instead of raising `CondClauseError`.
 
 ## [0.13.2] - 2026-12-02
 

@@ -68,6 +68,11 @@ defmodule Hawk.PhoenixAuth do
         else
           Authority.new(role, identity, scopes: scopes)
         end
+
+      # A signed-in user without a resolvable role gets no more than an
+      # anonymous caller rather than crashing the request.
+      true ->
+        Authority.public()
     end
   end
 
