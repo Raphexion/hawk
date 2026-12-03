@@ -2,6 +2,36 @@
 
 [Back to Hawk](../README.md#guides)
 
+## Choosing an access strategy
+
+Hawk distinguishes three kinds of caller, and never turns one into another:
+
+| Caller | Authority | Produced by |
+|---|---|---|
+| Visitor (not signed in) | `Hawk.Authority.public()`: role `:public`, readonly | Hawk, when there is no user |
+| Signed-in user | `Hawk.Authority.new(role, identity, scopes: ...)` | your auth bridge, with `role` on an allow-list you declare |
+| System | `Hawk.Authority.system()` | your code only, never user data |
+
+Every grant is explicit:
+
+- **Visitors see nothing** unless a policy names `:public`, e.g.
+  `role(:public, :all)` for a public course catalogue. They can never write.
+- **`read(:all)` means the roles you list once** for the whole application:
+
+  ```elixir
+  # config/config.exs
+  config :hawk, :roles, all: [:system, :admin, :teacher, :student]
+  ```
+
+  Add `:public` only if visitors may read every row of each resource that
+  uses `read(:all)`. Policies with `read(:all)` do not compile until this list
+  exists.
+- **Signed-in users need an allow-listed role.** `Hawk.PhoenixAuth` and
+  `Hawk.Token.JWT` take a `:roles` list. A user whose role is missing or not
+  listed is rejected (`Hawk.PhoenixAuth.UnknownRoleError`, rendered as 403),
+  never downgraded to visitor access. `:public` and `:system` are reserved and
+  cannot come from a user row or a token claim.
+
 ## Access-token authentication
 
 Hawk can turn a verified Bearer access token into a `Hawk.Authority`. Keep the
@@ -62,6 +92,13 @@ read an existing `current_scope` or a URL-safe Base64 Bearer session token,
 convert that scope to a Hawk authority, and assign `:hawk_authority` for JSON:API
 controllers. In LiveView `on_mount`, use it after the generated `UserAuth` hook
 has assigned `current_scope`.
+
+```elixir
+plug Hawk.PhoenixAuth,
+  authority:
+    {Hawk.PhoenixAuth, :authority_from_scope,
+     [[roles: [:admin, :teacher, :student], role_path: [:role], scopes: [school_id: [:school_id]]]]}
+```
 
 `Hawk.Authority.Plug` / `Hawk.Authority.Session` are lower-level generic helpers
 for apps that are not using the phx.gen.auth scope shape. JSON:API controllers
