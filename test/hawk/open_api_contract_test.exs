@@ -4,6 +4,44 @@ defmodule Hawk.OpenApiContractTest do
   alias Hawk.JsonApi.Request
   alias Hawk.Test.OpenApiNullablePresentation
 
+  test "empty specifications retain reusable document schemas without resource references" do
+    spec = Hawk.OpenApi.spec([], title: "Test API")
+
+    assert spec.paths == %{}
+
+    assert Enum.sort(Map.keys(spec.components.schemas)) ==
+             [:JsonApiError, :JsonApiErrorDocument, :JsonApiIncludedResource, :JsonApiLinks, :JsonApiMeta]
+
+    included = spec.components.schemas[:JsonApiIncludedResource]
+    assert included.required == [:type, :id]
+    refute Map.has_key?(included, :anyOf)
+
+    assert spec.components.schemas[:JsonApiErrorDocument].properties.errors.items == %{
+             "$ref": "#/components/schemas/JsonApiError"
+           }
+  end
+
+  test "collection, member, mutation, and action responses share the resource document contract" do
+    spec = Hawk.OpenApi.spec([Videdal.Courses], title: "Test API")
+    resource_ref = %{"$ref": "#/components/schemas/CourseResource"}
+    collection = spec.paths["/courses"].get.responses["200"].content["application/vnd.api+json"].schema
+    assert collection.properties.data == %{type: "array", items: resource_ref}
+
+    for {operation, status} <- [
+          {spec.paths["/courses/{id}"].get, "200"},
+          {spec.paths["/courses"].post, "201"},
+          {spec.paths["/courses/{id}"].patch, "200"},
+          {spec.paths["/courses/{id}/-actions/submit-grade"].post, "200"}
+        ] do
+      document = operation.responses[status].content["application/vnd.api+json"].schema
+      assert document.required == [:data]
+      assert document.properties.data == resource_ref
+      assert Map.delete(document.properties, :data) == Map.delete(collection.properties, :data)
+    end
+
+    assert spec.paths["/courses/{id}"].delete.responses["204"] == %{description: "No content"}
+  end
+
   test "nullable declarations retain UTC formats and ordinary fields remain non-null" do
     spec =
       Hawk.OpenApi.spec([Videdal.Students], title: "Test API", presentation: OpenApiNullablePresentation)

@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   controller, keeping domain action execution and HTTP response behavior unchanged.
 - Extracted OpenAPI query/path parameter generation into an internal module,
   without changing generated specifications.
+- Separated OpenAPI resource and document schemas from specification/operation
+  assembly, preserving generated schemas and component references.
 
 ## [0.13.2] - 2026-12-02
 
