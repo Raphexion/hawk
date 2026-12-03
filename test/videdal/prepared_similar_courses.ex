@@ -3,7 +3,10 @@ defmodule Videdal.PreparedSimilarCourses.Policy do
 
   @moduledoc false
 
-  read(:all)
+  # Matches its Videdal.PreparedCourses source: a visitor-facing search.
+  read do
+    role(:public, :all)
+  end
 end
 
 defmodule Videdal.PreparedSimilarCourses do

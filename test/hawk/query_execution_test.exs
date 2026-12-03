@@ -269,7 +269,10 @@ end
 defmodule Hawk.QueryTest.ParamSimilarCourses.Policy do
   use Hawk.Policy
 
-  read(:all)
+  # Like its Videdal.Courses source, this course search is open to visitors.
+  read do
+    role(:public, :all)
+  end
 end
 
 defmodule Hawk.QueryTest.ParamSimilarCourses do
@@ -287,7 +290,10 @@ end
 defmodule Hawk.QueryTest.ParamRankedSimilarCourses.Policy do
   use Hawk.Policy
 
-  read(:all)
+  # Like its Videdal.Courses source, this course search is open to visitors.
+  read do
+    role(:public, :all)
+  end
 end
 
 defmodule Hawk.QueryTest.ParamRankedSimilarCourses do
@@ -309,7 +315,10 @@ end
 defmodule Hawk.QueryTest.RankedSimilarCourses.Policy do
   use Hawk.Policy
 
-  read(:all)
+  # Like its Videdal.Courses source, this course search is open to visitors.
+  read do
+    role(:public, :all)
+  end
 end
 
 defmodule Hawk.QueryTest.RankedSimilarCourses do
@@ -324,7 +333,12 @@ end
 defmodule Hawk.QueryTest.OpenSimilarCourses.Policy do
   use Hawk.Policy
 
-  read(:all)
+  # Deliberately broader than its Videdal.Courses source, which narrows
+  # school admins to their school: the source policy must still apply.
+  read do
+    role(:public, :all)
+    role(:school_admin, :all)
+  end
 end
 
 defmodule Hawk.QueryTest.OpenSimilarCourses do

@@ -151,8 +151,16 @@ defmodule MyApp.Courses.Policy do
 end
 ```
 
-`public` is anonymous readonly access. It is not system access and still goes
-through the resource policy. Policies expose their read declarations for
+`public` is the anonymous visitor: readonly, not system access, and still
+subject to the resource policy. It matches only visitors. Signed-in roles do not
+inherit it, so in this example a teacher sees only their own courses even
+though a visitor sees every course. Grant each role what it should see.
+
+`read(:all)` grants every role the application lists once in
+`config :hawk, :read_all, [...]`. See
+[choosing an access strategy](authentication.md#choosing-an-access-strategy).
+
+Policies expose their read declarations for
 contract validation, so `ResourceContract` can catch scoped policy filters that
 are not declared by the reader. For simple ownership-based writes, pass
 `owned_by:` to require model/changeset fields to match authority scopes:

@@ -3,8 +3,9 @@ import Config
 config :hawk, ecto_repos: [Videdal.Repo]
 config :hawk, :cursor_secret, String.duplicate("hawk-test-secret-", 4)
 
-# What read(:all) means for the Videdal example app's policies.
-config :hawk, :read_all, [:system, :public, :school_admin, :principal, :teacher, :student, :parent, :agent]
+# What read(:all) means for the Videdal example app: every signed-in role, and
+# not visitors (:public). See the "Access strategy" section of the Videdal moduledoc.
+config :hawk, :read_all, [:system, :school_admin, :principal, :teacher, :student, :parent]
 
 repo_config =
   case System.get_env("HAWK_DATABASE_URL") do

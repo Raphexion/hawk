@@ -2,9 +2,25 @@ defmodule Videdal do
   @moduledoc """
   Example application namespace used by Hawk's contract tests.
 
-  Videdal models a small school application. Its resource folders intentionally
-  follow `hawk_structure.md` so the tests double as study material for Hawk
-  adopters.
+  Videdal models a small school application. Its resource folders follow the
+  conventional resource layout (see `guides/resources.md`) so the tests double
+  as study material for Hawk adopters.
+
+  ## Access strategy
+
+  Videdal follows the strategy in `guides/authentication.md`:
+
+    * **Signed-in roles:** `:principal` (every school), and `:school_admin`,
+      `:teacher`, `:student` and `:parent`, each carrying a `:school_id` scope
+      and usually narrowed to their own school.
+    * **Visitors** (`Hawk.Authority.public/0`) see only resources whose policy
+      names `:public`, such as the course list (`Videdal.Courses.Policy`) and
+      announcements. They never see grades, rosters or people.
+    * **`read(:all)`** grants the signed-in roles above, listed once in
+      `config :hawk, :read_all` (`config/test.exs`). `:public` is deliberately
+      not on that list. `Videdal.CourseRosters.Policy` is the example.
+    * **`:system`** is used by tests and background work only; no user is ever
+      given it.
   """
 
   def principal_id, do: "00000000-0000-0000-0000-000000000001"

@@ -1,6 +1,8 @@
 defmodule Videdal.CourseGradeSummaries.ReaderTest do
   use ExUnit.Case, async: true
 
+  import Hawk.Policy.Assertions
+
   alias Hawk.Authority
   alias Videdal.CourseGradeSummaries.Reader
 
@@ -8,11 +10,20 @@ defmodule Videdal.CourseGradeSummaries.ReaderTest do
     assert Reader.filter_keys() == MapSet.new([:school_id, :course_id])
   end
 
-  test "every role in the application's :all list can read summaries, and no other role" do
-    assert Reader.read_filter(Authority.new(:student, 8, scopes: %{school_id: 7, student_id: 8})) ==
-             :all
+  test "school roles read their own school's summaries; visitors and undeclared roles read none" do
+    school_roles =
+      for role <- [:school_admin, :teacher, :student, :parent] do
+        [{Authority.new(role, 8, scopes: %{school_id: 7}), %{school_id: 7}}, {Authority.new(role, 8), :none}]
+      end
 
-    assert Reader.read_filter(Authority.public()) == :all
-    assert Reader.read_filter(Authority.new(:unknown, 1)) == :none
+    assert_read_matrix(
+      Videdal.CourseGradeSummaries.Policy,
+      [
+        {Authority.system(), :all},
+        {Authority.new(:principal, 1), :all},
+        {Authority.public(), :none},
+        {Authority.new(:unknown, 1), :none}
+      ] ++ List.flatten(school_roles)
+    )
   end
 end
