@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-03
+
 ### Breaking
 
 - `Hawk.Authority.new/3` rejects the reserved roles `:public` and `:system`. Use
@@ -522,7 +524,8 @@ Initial tracked release. Adds the MIT License and Hex package metadata
 (`licenses`, `links`, `files`) in `mix.exs`. Earlier 0.x versions are
 untracked history.
 
-[Unreleased]: https://github.com/Raphexion/hawk/compare/v0.13.2...HEAD
+[Unreleased]: https://github.com/Raphexion/hawk/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/Raphexion/hawk/compare/v0.13.2...v0.14.0
 [0.13.2]: https://github.com/Raphexion/hawk/compare/v0.13.1...v0.13.2
 [0.13.1]: https://github.com/Raphexion/hawk/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Raphexion/hawk/compare/v0.12.0...v0.13.0

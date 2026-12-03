@@ -29,7 +29,7 @@ Hawk is not published on Hex yet. Add it to an existing Phoenix application:
 ```elixir
 def deps do
   [
-    {:hawk, github: "Raphexion/hawk", tag: "v0.13.2"}
+    {:hawk, github: "Raphexion/hawk", tag: "v0.14.0"}
   ]
 end
 ```
