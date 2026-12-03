@@ -26,6 +26,14 @@ defmodule Hawk.Token.JWT do
 
   @impl true
   def verify(token, opts) when is_binary(token) and is_list(opts) do
+    # A misconfigured allow-list is a programming error, not an invalid token.
+    if roles = Keyword.get(opts, :roles), do: Hawk.Authority.Roles.validate!(roles, inspect(__MODULE__))
+    verify_token(token, opts)
+  end
+
+  def verify(_token, _opts), do: {:error, :invalid_token}
+
+  defp verify_token(token, opts) do
     with {:ok, key} <- fetch_option(opts, :key),
          {:ok, issuer} <- fetch_option(opts, :issuer),
          {:ok, audience} <- fetch_option(opts, :audience),
@@ -43,12 +51,10 @@ defmodule Hawk.Token.JWT do
     _ -> {:error, :invalid_token}
   end
 
-  def verify(_token, _opts), do: {:error, :invalid_token}
-
   defp authority(claims, roles, opts) when is_list(roles) do
     with sub when is_binary(sub) <- Map.get(claims, "sub"),
          role_name when is_binary(role_name) <- Map.get(claims, Keyword.get(opts, :role_claim, "role")),
-         role when is_atom(role) and not is_nil(role) <- role_for(role_name, roles) do
+         role when is_atom(role) and not is_nil(role) <- Hawk.Authority.Roles.resolve(role_name, roles) do
       permissions = claims |> Map.get(Keyword.get(opts, :scope_claim, "scope"), "") |> scopes()
       meta = %{token_id: Map.get(claims, "jti"), issuer: Map.get(claims, "iss")}
       {:ok, Authority.new(role, sub, scopes: %{permissions: permissions}, meta: meta)}
@@ -83,14 +89,6 @@ defmodule Hawk.Token.JWT do
   defp normalize_builder_result({:ok, %Authority{} = authority}), do: {:ok, authority}
   defp normalize_builder_result(%Authority{} = authority), do: {:ok, authority}
   defp normalize_builder_result(_result), do: {:error, :invalid_token}
-
-  defp role_for(role_name, roles) do
-    Enum.find_value(roles, fn
-      {^role_name, role} when is_atom(role) -> role
-      role when is_atom(role) -> if Atom.to_string(role) == role_name, do: role
-      _ -> nil
-    end)
-  end
 
   defp valid_claims?(claims, issuer, audience) do
     now = System.system_time(:second)

@@ -9,6 +9,19 @@ defmodule Hawk.PhoenixAuth do
 
   alias Hawk.Authority
 
+  defmodule UnknownRoleError do
+    @moduledoc """
+    Raised when a signed-in user's role is missing or not on the `:roles`
+    allow-list. Phoenix renders it as 403 Forbidden through the application's
+    error views, in controllers and in LiveView mounts alike.
+    """
+    defexception [:role, plug_status: 403]
+
+    @impl true
+    def message(%{role: role}),
+      do: "signed-in user has role #{inspect(role)}, which is not on the Hawk.PhoenixAuth :roles allow-list"
+  end
+
   @hawk_authority_assign :hawk_authority
   @scope_assign :current_scope
 
@@ -51,28 +64,38 @@ defmodule Hawk.PhoenixAuth do
 
   @doc """
   Converts a `phx.gen.auth` scope to a Hawk authority using declarative paths.
+
+  A scope without a user is a visitor and becomes `Hawk.Authority.public/0`.
+  A signed-in user must resolve to a role on the `:roles` allow-list; otherwise
+  `Hawk.PhoenixAuth.UnknownRoleError` is raised, which Phoenix renders as 403.
+  A signed-in user is never downgraded to visitor access, and role names from
+  user data never become `:public` or `:system`.
+
+  Options:
+
+    * `:roles` - required allow-list of the roles a signed-in user can have:
+      role atoms, matched by atom or by name, or `{"stored name", :role}` pairs.
+      `:public` and `:system` are reserved and rejected.
+    * `:role_path` - path to the role on the user, e.g. `[:role]`.
+    * `:role` - resolver function or `{module, function}` receiving the user.
+      Without `:role_path` or `:role`, every user has role `:user`.
+    * `:user_path` - path to the user in the scope, defaults to `[:user]`.
+    * `:identity_path` - path to the identity on the user, defaults to `[:id]`.
+    * `:scopes` - `[scope_key: path]` pairs copied from the user.
   """
   def authority_from_scope(scope, opts) do
+    roles = Hawk.Authority.Roles.validate!(Keyword.get(opts, :roles), inspect(__MODULE__))
     user = get_in_path(scope, Keyword.get(opts, :user_path, [:user]))
 
-    cond do
-      is_nil(user) ->
-        Authority.public()
+    if is_nil(user) do
+      Authority.public()
+    else
+      stored_role = role_from_user(user, opts)
+      role = Hawk.Authority.Roles.resolve(stored_role, roles) || raise UnknownRoleError, role: stored_role
+      identity = get_in_path(user, Keyword.get(opts, :identity_path, [:id]))
+      scopes = scopes_from_user(user, Keyword.get(opts, :scopes, []))
 
-      role = role_from_user(user, opts) ->
-        identity = get_in_path(user, Keyword.get(opts, :identity_path, [:id]))
-        scopes = scopes_from_user(user, Keyword.get(opts, :scopes, []))
-
-        if role == :system do
-          Authority.system(identity: identity, scopes: scopes)
-        else
-          Authority.new(role, identity, scopes: scopes)
-        end
-
-      # A signed-in user without a resolvable role gets no more than an
-      # anonymous caller rather than crashing the request.
-      true ->
-        Authority.public()
+      Authority.new(role, identity, scopes: scopes)
     end
   end
 
@@ -157,20 +180,11 @@ defmodule Hawk.PhoenixAuth do
 
   defp role_from_user(user, opts) do
     cond do
-      resolver = Keyword.get(opts, :role) -> normalize_role(call_resolver(resolver, user))
-      path = Keyword.get(opts, :role_path) -> normalize_role(get_in_path(user, path))
+      resolver = Keyword.get(opts, :role) -> call_resolver(resolver, user)
+      path = Keyword.get(opts, :role_path) -> get_in_path(user, path)
       true -> :user
     end
   end
-
-  defp normalize_role(nil), do: nil
-  defp normalize_role(role) when is_atom(role), do: role
-
-  # Roles are an app-controlled enumeration declared in `Hawk.Policy` role
-  # clauses, not hostile caller input, so the atom-table-leak risk that would
-  # justify `String.to_existing_atom/1` does not apply. `String.to_atom/1` is
-  # safe here because roles are bounded by the app's own policy declarations.
-  defp normalize_role(role) when is_binary(role), do: String.to_atom(role)
 
   defp scopes_from_user(user, mappings) do
     Map.new(mappings, fn {scope_key, path} -> {scope_key, get_in_path(user, List.wrap(path))} end)

@@ -23,6 +23,14 @@ defmodule Hawk.Token.JWTTest do
     end
   end
 
+  test "rejects an allow-list that grants a reserved role" do
+    for roles <- [[:teacher, :system], [{"admin", :public}]] do
+      assert_raise ArgumentError, ~r/cannot include the reserved role/, fn ->
+        JWT.verify(token(%{}), Keyword.put(@opts, :roles, roles))
+      end
+    end
+  end
+
   test "builder receives verified claims and the complete default authority exactly once" do
     builder = fn claims, authority ->
       send(self(), {:built, claims, authority})

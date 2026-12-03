@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Hawk.Authority.new/3` rejects the reserved roles `:public` and `:system`. Use
   `Hawk.Authority.public/1` and `Hawk.Authority.system/1`, which also set the
   `public?`/`system?` flags policies rely on.
+- `Hawk.PhoenixAuth.authority_from_scope/2` requires a `:roles` allow-list, like
+  `Hawk.Token.JWT`. A signed-in user whose role is missing or not on the list
+  raises `Hawk.PhoenixAuth.UnknownRoleError` (rendered as 403) instead of being
+  given visitor access or crashing. Role names are no longer converted to new
+  atoms, and a stored role of `"system"` no longer grants `Hawk.Authority.system/1`.
+- `:roles` allow-lists for `Hawk.PhoenixAuth` and `Hawk.Token.JWT` cannot include
+  the reserved `:public` or `:system` roles.
 
 ### Changed
 
@@ -31,8 +38,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenAPI relationship path enums and relationship document unions are now
   ordered by relationship name, so generated specifications are stable across
   builds.
-- `Hawk.PhoenixAuth.authority_from_scope/2` now returns public authority for a
-  signed-in user whose role resolves to `nil`, instead of raising `CondClauseError`.
 
 ## [0.13.2] - 2026-12-02
 
