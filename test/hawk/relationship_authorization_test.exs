@@ -128,7 +128,7 @@ defmodule Hawk.RelationshipAuthorizationTest do
   end
 
   test "write policy denial performs no authorization query", %{attrs: attrs} do
-    authority = Authority.new(:public, 1)
+    authority = Authority.new(:guest, 1)
     {result, count} = count_queries(fn -> EnrollmentWriter.create(attrs, authority) end)
     assert {:not_authorized, _} = result
     assert count == 0

@@ -35,9 +35,18 @@ defmodule Hawk.Authority do
 
   @doc """
   Builds an authority for an ordinary actor.
+
+  `:public` and `:system` are reserved: build them with `public/1` and
+  `system/1`, never from a role name that came from user data.
   """
   @spec new(role(), identity(), keyword()) :: t()
   def new(role, identity, opts \\ [])
+
+  def new(role, _identity, _opts) when role in [:public, :system] do
+    raise ArgumentError,
+          "#{inspect(role)} is a reserved role; use Hawk.Authority.#{role}/1 so the " <>
+            "authority carries its #{role}? flag"
+  end
 
   def new(role, identity, opts) when is_atom(role) do
     build(role, identity, false, false, opts)

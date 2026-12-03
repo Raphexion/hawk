@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- `Hawk.Authority.new/3` rejects the reserved roles `:public` and `:system`. Use
+  `Hawk.Authority.public/1` and `Hawk.Authority.system/1`, which also set the
+  `public?`/`system?` flags policies rely on.
+
 ### Changed
 
 - Shortened the README around one complete resource example. Detailed reference

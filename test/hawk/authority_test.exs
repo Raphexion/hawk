@@ -26,6 +26,16 @@ defmodule Hawk.AuthorityTest do
       end
     end
 
+    test "reserves :public and :system for their dedicated constructors" do
+      assert_raise ArgumentError, ~r/:public is a reserved role; use Hawk.Authority.public\/1/, fn ->
+        Authority.new(:public, 42)
+      end
+
+      assert_raise ArgumentError, ~r/:system is a reserved role; use Hawk.Authority.system\/1/, fn ->
+        Authority.new(:system, 42)
+      end
+    end
+
     test "rejects non-map scopes" do
       assert_raise ArgumentError, ~r/scopes must be a map/, fn ->
         Authority.new(:teacher, 42, scopes: [school_id: 7])
