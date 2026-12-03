@@ -802,11 +802,12 @@ defmodule Hawk.Reader do
 
   defp cursor_dynamic([], result, _equal), do: result
 
-  defp cursor_dynamic([{{direction, field}, value} | rest], result, equal) do
-    if is_nil(value) or direction in [:asc_nulls_first, :asc_nulls_last, :desc_nulls_first, :desc_nulls_last] do
-      raise ArgumentError, "page[after] does not support nullable sort values or explicit null ordering"
-    end
+  defp cursor_dynamic([{{direction, _field}, value} | _rest], _result, _equal)
+       when is_nil(value) or direction in [:asc_nulls_first, :asc_nulls_last, :desc_nulls_first, :desc_nulls_last] do
+    raise ArgumentError, "page[after] does not support nullable sort values or explicit null ordering"
+  end
 
+  defp cursor_dynamic([{{direction, field}, value} | rest], result, equal) do
     comparison =
       if direction == :desc,
         do: dynamic([root: row], field(row, ^field) < ^value),
