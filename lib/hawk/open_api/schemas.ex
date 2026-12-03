@@ -34,8 +34,11 @@ defmodule Hawk.OpenApi.Schemas do
     document_schema(%{anyOf: relationship_data_schemas(resource, :related)})
   end
 
+  # Sorted by relationship name so the union is stable across builds:
+  # atom-keyed map iteration order is not.
   defp relationship_data_schemas(resource, representation) do
     resource.json_api.relationships
+    |> Enum.sort_by(&elem(&1, 0))
     |> Enum.flat_map(fn {name, metadata} ->
       source = Map.get(metadata, :source, name)
 

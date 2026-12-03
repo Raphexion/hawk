@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Separated OpenAPI resource and document schemas from specification/operation
   assembly, preserving generated schemas and component references.
 
+### Fixed
+
+- OpenAPI relationship path enums and relationship document unions are now
+  ordered by relationship name, so generated specifications are stable across
+  builds.
+
 ## [0.13.2] - 2026-12-02
 
 ### Added

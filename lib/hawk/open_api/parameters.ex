@@ -342,7 +342,7 @@ defmodule Hawk.OpenApi.Parameters do
       required: true,
       schema: %{
         type: "string",
-        enum: resource.json_api.relationships |> Map.keys() |> Enum.map(&to_string/1)
+        enum: resource.json_api.relationships |> Map.keys() |> Enum.sort() |> Enum.map(&to_string/1)
       }
     }
   end

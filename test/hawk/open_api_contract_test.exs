@@ -42,6 +42,31 @@ defmodule Hawk.OpenApiContractTest do
     assert spec.paths["/courses/{id}"].delete.responses["204"] == %{description: "No content"}
   end
 
+  test "relationship enums and unions are ordered by relationship name" do
+    spec = Hawk.OpenApi.spec([Videdal.Courses], title: "Test API")
+
+    for path <- ["/courses/{id}/relationships/{relationship}", "/courses/{id}/{relationship}"] do
+      operation = spec.paths[path].get
+      [relationship] = Enum.filter(operation.parameters, &(&1[:name] == "relationship"))
+      names = relationship.schema.enum
+      assert names == Enum.sort(names)
+
+      union = operation.responses["200"].content["application/vnd.api+json"].schema.properties.data.anyOf
+
+      types =
+        union
+        |> Enum.map(fn
+          %{type: "array", items: items} -> items.properties.type.enum
+          %{type: "object"} = object -> object.properties.type.enum
+          %{type: "null"} -> nil
+        end)
+        |> Enum.reject(&is_nil/1)
+        |> List.flatten()
+
+      assert types == ["enrollments", "grades", "schools", "teachers"]
+    end
+  end
+
   test "nullable declarations retain UTC formats and ordinary fields remain non-null" do
     spec =
       Hawk.OpenApi.spec([Videdal.Students], title: "Test API", presentation: OpenApiNullablePresentation)
