@@ -14,7 +14,7 @@ defmodule Mix.Tasks.Hawk.Gen.Resource do
   LiveView index/show modules and templates, and a router snippet.
 
   The generated policy uses `read(:all)`, which grants every role in the
-  application's `config :hawk, :roles, all: [...]` list. Define that list once
+  application's `config :hawk, :read_all, [...]` list. Define that list once
   per application; the task reminds you when it is missing. Narrow the policy
   to scoped roles before exposing the resource.
 
@@ -71,12 +71,12 @@ defmodule Mix.Tasks.Hawk.Gen.Resource do
   end
 
   defp remind_all_roles do
-    unless Keyword.has_key?(Application.get_env(:hawk, :roles, []), :all) do
+    unless Application.get_env(:hawk, :read_all) do
       Mix.shell().info("""
 
       The generated policy uses read(:all). Define which roles :all means in config/config.exs:
 
-          config :hawk, :roles, all: [:system, :admin]
+          config :hawk, :read_all, [:system, :admin]
 
       Add :public only if anonymous visitors may read every row.
       """)

@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the reserved `:public` or `:system` roles.
 - `read(:all)` no longer means "every role, including anonymous visitors". It
   grants the roles the application lists once in
-  `config :hawk, :roles, all: [...]`, and policies using it fail to compile
+  `config :hawk, :read_all, [...]`, and policies using it fail to compile
   until that list exists. Visitors read only when the list includes `:public`;
   roles that are not listed get no rows. `mix hawk.gen.resource` reminds you to
   define the list.

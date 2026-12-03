@@ -20,7 +20,7 @@ Every grant is explicit:
 
   ```elixir
   # config/config.exs
-  config :hawk, :roles, all: [:system, :admin, :teacher, :student]
+  config :hawk, :read_all, [:system, :admin, :teacher, :student]
   ```
 
   Add `:public` only if visitors may read every row of each resource that

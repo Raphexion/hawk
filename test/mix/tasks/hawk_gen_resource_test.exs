@@ -20,8 +20,8 @@ defmodule Mix.Tasks.Hawk.Gen.ResourceTest do
   end
 
   test "reminds the application to define :all only when it is missing", %{tmp: tmp} do
-    roles = Application.fetch_env!(:hawk, :roles)
-    on_exit(fn -> Application.put_env(:hawk, :roles, roles) end)
+    read_all = Application.fetch_env!(:hawk, :read_all)
+    on_exit(fn -> Application.put_env(:hawk, :read_all, read_all) end)
 
     generate = fn dir ->
       File.mkdir_p!(dir)
@@ -31,7 +31,7 @@ defmodule Mix.Tasks.Hawk.Gen.ResourceTest do
     generate.(Path.join(tmp, "configured"))
     refute_received {:mix_shell, :info, ["\nThe generated policy uses read(:all)" <> _]}
 
-    Application.put_env(:hawk, :roles, [])
+    Application.delete_env(:hawk, :read_all)
     generate.(Path.join(tmp, "unconfigured"))
     assert_received {:mix_shell, :info, ["\nThe generated policy uses read(:all)" <> _]}
   end

@@ -2,7 +2,9 @@ defmodule Hawk.Token.JWT do
   @moduledoc """
   Verifies signed JWT access tokens and maps them to `Hawk.Authority`.
 
-  Required options are `:key`, `:issuer`, `:audience`, and `:roles`. The verifier accepts
+  Required options are `:key`, `:issuer`, `:audience`, and `:roles`, the
+  allow-list of roles a token may grant (atoms, or `{"claim value", :role}`
+  pairs; `:public` and `:system` are reserved). The verifier accepts
   a `JOSE.JWK` key and only permits the configured algorithm (HS256 by default).
   Applications should prefer an asymmetric JWK when tokens are verified by
   more than one service.
