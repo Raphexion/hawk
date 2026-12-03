@@ -21,7 +21,7 @@ defmodule Videdal.Integration.CourseGradeSummaryTest do
     {:ok, seed_school()}
   end
 
-  test "course grade summaries are readable by everyone", data do
+  test "course grade summaries are readable by every role in the :all list, and no other role", data do
     student =
       Authority.new(:student, data.student.id, scopes: %{school_id: data.school.id, student_id: data.student.id})
 
@@ -30,8 +30,7 @@ defmodule Videdal.Integration.CourseGradeSummaryTest do
     assert [%Videdal.CourseGradeSummary{grade_count: 2, average_score: 11.0}] =
              Reader.all(authority: student, filter: %{course_id: data.course.id})
 
-    assert [%Videdal.CourseGradeSummary{grade_count: 2, average_score: 11.0}] =
-             Reader.all(authority: unknown, filter: %{course_id: data.course.id})
+    assert [] = Reader.all(authority: unknown, filter: %{course_id: data.course.id})
   end
 
   defp seed_school do

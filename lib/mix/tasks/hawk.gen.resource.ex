@@ -13,6 +13,11 @@ defmodule Mix.Tasks.Hawk.Gen.Resource do
   Pass `--web MyAppWeb` to also generate a Phoenix JSON:API controller,
   LiveView index/show modules and templates, and a router snippet.
 
+  The generated policy uses `read(:all)`, which grants every role in the
+  application's `config :hawk, :roles, all: [...]` list. Define that list once
+  per application; the task reminds you when it is missing. Narrow the policy
+  to scoped roles before exposing the resource.
+
   ## Options
 
     * `--repo` (required) — the `Ecto.Repo` module for reader/writer.
@@ -56,11 +61,25 @@ defmodule Mix.Tasks.Hawk.Gen.Resource do
         write_live_view(config)
         maybe_write_writer(config)
         maybe_write_phoenix(config)
+        remind_all_roles()
 
       _other ->
         Mix.raise(
           "expected RESOURCE and MODEL, for example: mix hawk.gen.resource MyApp.Courses MyApp.Course --repo MyApp.Repo"
         )
+    end
+  end
+
+  defp remind_all_roles do
+    unless Keyword.has_key?(Application.get_env(:hawk, :roles, []), :all) do
+      Mix.shell().info("""
+
+      The generated policy uses read(:all). Define which roles :all means in config/config.exs:
+
+          config :hawk, :roles, all: [:system, :admin]
+
+      Add :public only if anonymous visitors may read every row.
+      """)
     end
   end
 

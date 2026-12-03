@@ -23,8 +23,12 @@ defmodule Hawk.Policy do
       end
 
     * `role(:any, :all)` — the role sees every row. `:system` and `:public`
-      are the conventional special roles; `:public` is anonymous readonly
-      access that still goes through this policy.
+      are the reserved special roles; `:public` is the anonymous visitor
+      (`Hawk.Authority.public/0`), readonly and granted nothing unless a policy
+      names it.
+    * `read(:all)` — shorthand for `role(role, :all)` for every role in the
+      application's `config :hawk, :roles, all: [...]` list. Hawk has no
+      implicit "every role": the application decides what `:all` means.
     * `role(:role, scopes: [:col, ...])` — the role only sees rows where each
       named column equals the authority's scope of the same name. The reader
       must declare a matching `filter/1` for each scoped column, enforced by
@@ -86,12 +90,20 @@ defmodule Hawk.Policy do
   @doc """
   Declares the read policy: which roles can read, and how their access narrows.
 
-  With `:all`, every role can read every row. With a `do` block, enumerate
-  `role/2` entries. See the module docs for the scoping forms.
+  With `:all`, every role in the application's `:all` role list can read every
+  row. The application defines that list once, at compile time:
+
+      config :hawk, :roles, all: [:system, :admin, :teacher, :student]
+
+  Visitors (`Hawk.Authority.public/0`) are included only when the list names
+  `:public`. With a `do` block, enumerate `role/2` entries. See the module docs
+  for the scoping forms.
   """
   defmacro read(:all) do
     quote do
-      @hawk_policy_read_roles {:_, :all}
+      for role <- Hawk.Policy.__all_roles__!(Application.compile_env(:hawk, [:roles, :all])) do
+        @hawk_policy_read_roles {role, :all}
+      end
     end
   end
 
@@ -254,8 +266,28 @@ defmodule Hawk.Policy do
   end
 
   @doc false
+  def __all_roles__!(roles) when is_list(roles) and roles != [] do
+    if Enum.all?(roles, &(is_atom(&1) and &1 not in [nil, :_])) do
+      roles
+    else
+      raise ArgumentError, "config :hawk, :roles, all: must list role atoms, got: #{inspect(roles)}"
+    end
+  end
+
+  def __all_roles__!(_roles) do
+    raise ArgumentError, """
+    read(:all) needs the application to define which roles :all means, e.g.
+
+        config :hawk, :roles, all: [:system, :admin, :teacher, :student]
+
+    Add :public to that list only if anonymous visitors may read every row of
+    each resource that uses read(:all).
+    """
+  end
+
+  @doc false
   def read_filter(%Hawk.Authority{} = authority, read_roles) when is_list(read_roles) do
-    case List.keyfind(read_roles, authority.role, 0) || List.keyfind(read_roles, :_, 0) do
+    case List.keyfind(read_roles, authority.role, 0) do
       {_role, :all} -> :all
       {_role, {:scoped, scopes, filter}} -> scoped_filter(authority, scopes, filter)
       nil -> :none
