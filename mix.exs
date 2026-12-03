@@ -200,7 +200,7 @@ defmodule Hawk.MixProject do
       # Cover only the Hawk library itself. The Videdal example app and the
       # Hawk.Test* helpers are compiled under `elixirc_paths(:test)` to
       # exercise Hawk, but they are test fixtures, not shipped code.
-      ignore_modules: [~r/^Videdal\b/, Hawk.TestConn, Hawk.TestSocket]
+      ignore_modules: [~r/^Videdal\b/, ~r/^Hawk\.Test\./, Hawk.TestConn, Hawk.TestSocket]
     ]
   end
 
