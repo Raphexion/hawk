@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Routers using `hawk_json_api/3`, `hawk_json_api_registry/2`, or
+  `hawk_json_api_alias/3` now recompile when a resource's JSON:API adapter
+  changes, so edits such as `operations/1` or `type/1` reach the routes without
+  a forced rebuild.
+
+### Changed
+
+- Routers now raise at compile time when a resource's JSON:API adapter module is
+  missing, instead of generating routes from default metadata. Declare
+  `json_api: false` for resources without an adapter.
+
 ## [0.14.0] - 2026-12-03
 
 ### Breaking

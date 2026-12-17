@@ -40,6 +40,7 @@ defmodule Hawk.JsonApi.Router do
     opts = Macro.expand(opts, env)
     track_policy_dependency!(resource, env)
     track_actions_dependency!(resource, env)
+    track_adapter_dependency!(Macro.compile_apply(resource, :__hawk_resource__, [:json_api], env), env)
     routes = Routes.routes(resource, opts)
 
     validate_controller!(controller, routes)
@@ -79,9 +80,10 @@ defmodule Hawk.JsonApi.Router do
     controller = Macro.expand(controller, env)
     opts = Macro.expand(opts, env)
     Code.ensure_compiled!(alias_module)
-    %{resource: resource} = Macro.compile_apply(alias_module, :__hawk_alias__, [], env)
+    %{resource: resource, adapter: adapter} = Macro.compile_apply(alias_module, :__hawk_alias__, [], env)
     track_policy_dependency!(resource, env)
     track_actions_dependency!(resource, env)
+    track_adapter_dependency!(adapter, env)
     routes = Routes.alias_routes(alias_module, opts)
     validate_controller!(controller, routes)
 
@@ -127,6 +129,16 @@ defmodule Hawk.JsonApi.Router do
         :ok
     end
   end
+
+  # Routes read the adapter (type, operations) inside this macro. Hawk.Resource
+  # names adapters by convention, as plain atoms that Mix does not track, so
+  # without this an adapter edit leaves the router's routes stale.
+  defp track_adapter_dependency!(adapter, env) when is_atom(adapter) and adapter not in [nil, false] do
+    Code.ensure_compiled!(adapter)
+    Macro.compile_apply(adapter, :__info__, [:functions], env)
+  end
+
+  defp track_adapter_dependency!(_no_adapter, _env), do: :ok
 
   defp track_policy_dependency!(resource, env) do
     Code.ensure_compiled!(resource)
