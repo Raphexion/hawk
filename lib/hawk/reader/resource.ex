@@ -322,7 +322,7 @@ defmodule Hawk.Reader.Resource do
           quote do
             defp unquote(handler_name)(value) do
               handler = unquote(block)
-              handler.(value)
+              Hawk.Reader.FilterCompiler.call_handler!(unquote(key), handler, value)
             end
           end
 
@@ -331,7 +331,7 @@ defmodule Hawk.Reader.Resource do
             @doc false
             def unquote(handler_name)(value) do
               handler = unquote(block)
-              handler.(value)
+              Hawk.Reader.FilterCompiler.call_handler!(unquote(key), handler, value)
             end
           end
       end

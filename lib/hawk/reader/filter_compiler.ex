@@ -137,31 +137,28 @@ defmodule Hawk.Reader.FilterCompiler do
     end
   end
 
-  # A custom handler is a set of `fn` clauses over `{operator, value}`. When no
-  # clause matches, the client sent an operator or value the filter does not
-  # support: a client error, not a server crash. Only clause errors raised by
-  # the code in the handler's own block (the compiler names those functions
-  # `-__hawk_filter_<key>__/1-fun-N-` or `...-inlined-N-`) are translated;
-  # errors raised deeper, in application helpers, still propagate.
-  defp call_handler!(field, handler, value) do
+  # Generated filter wrappers pass the function returned by the block here,
+  # before invoking it. Comparing its exact identity handles both anonymous
+  # functions and captures without masking failures in nested callbacks.
+  @doc false
+  def call_handler!(field, handler, value) do
     handler.(value)
   rescue
     error in FunctionClauseError ->
-      if own_handler_clause_error?(error, field, handler) do
+      if own_handler_clause_error?(error, handler) do
         reraise ArgumentError, [message: unsupported_handler_value(field, value)], __STACKTRACE__
       else
         reraise error, __STACKTRACE__
       end
   end
 
-  defp own_handler_clause_error?(%FunctionClauseError{module: module, function: function, arity: 1}, field, handler) do
+  defp own_handler_clause_error?(%FunctionClauseError{module: module, function: function, arity: arity}, handler) do
     {:module, handler_module} = Function.info(handler, :module)
+    {:name, handler_name} = Function.info(handler, :name)
+    {:arity, handler_arity} = Function.info(handler, :arity)
 
-    module == handler_module and
-      String.starts_with?(Atom.to_string(function), "-__hawk_filter_#{field}__/1-")
+    {module, function, arity} == {handler_module, handler_name, handler_arity}
   end
-
-  defp own_handler_clause_error?(_error, _field, _handler), do: false
 
   defp unsupported_handler_value(field, {operator, _operand}) when is_atom(operator) do
     "filter #{inspect(to_string(field))} does not support operator #{inspect(operator)} with the given value"

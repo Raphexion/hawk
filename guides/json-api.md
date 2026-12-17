@@ -225,9 +225,10 @@ A custom handler receives the normalized `{operator, value}` tuple and decides
 which operators it supports by the clauses it declares. When no clause matches,
 Hawk answers `400` with a detail naming the filter and operator (for example
 `filter "kind" does not support operator :neq with the given value`) instead of
-a `500`. Only clause errors from the handler's own block are translated; a
-`FunctionClauseError` raised by a helper the handler calls still propagates, so
-real bugs are not hidden.
+a `500`. This works for anonymous functions and local or remote function
+captures. Only unmatched clauses of the function returned by the filter block
+are translated; a `FunctionClauseError` raised by a helper or nested callback
+the handler calls still propagates, so real bugs are not hidden.
 
 ### Internal filters
 

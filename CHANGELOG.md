@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A custom filter handler with no clause for the requested operator or value
   now answers `400` naming the filter and operator, instead of crashing with a
-  `500`. Clause errors raised deeper in application code still propagate.
+  `500`, including handlers returned as local or remote function captures.
+  Clause errors raised in helpers or nested callbacks still propagate.
 - The plans spec (`mix hawk.plans.spec`) no longer fails to encode actions with
   composite param types such as `{:array, :string}`; they render as
   `%{array: :string}`.

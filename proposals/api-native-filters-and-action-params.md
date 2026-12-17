@@ -59,10 +59,12 @@ call and re-raises it as `ArgumentError` (a 400 through the error boundary):
 
 > filter "kind" does not support operator :neq with the given value
 
-It translates only errors raised by the handler's own block. The compiler names
-that code `-__hawk_filter_<key>__/1-fun-N-` (or `-inlined-N-` when it inlines
-the fn), in the module that declared the filter. A clause error in a helper the
-handler calls still propagates as a 500, so real bugs stay visible.
+It translates only unmatched clauses of the function returned by the filter
+block. Generated wrappers pass that function to the error boundary, which
+compares its exact module, name and arity with the failing function. This works
+for anonymous functions and local or remote captures. A clause error in a helper
+or nested callback the handler calls still propagates as a 500, so real bugs stay
+visible.
 
 A declarative `operators: [:eq, :in]` option was considered. It would also let
 OpenAPI document the operators each filter supports. It is left for later: the
