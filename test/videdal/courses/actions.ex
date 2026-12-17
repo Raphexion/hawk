@@ -28,6 +28,37 @@ defmodule Videdal.Courses.Actions do
     ]
   )
 
+  action("label",
+    doc: "Check course labels against the curriculum vocabulary.",
+    params: [
+      labels: [
+        type: {:array, :string},
+        doc: "Curriculum labels, at most two.",
+        schema: %{items: %{type: "string", enum: ["core", "elective", "lab"]}, maxItems: 2}
+      ]
+    ]
+  )
+
+  def label(%Course{} = course, params, authority) do
+    labels = Map.get(params, :labels, [])
+
+    context =
+      course
+      |> MutationContext.update(%{}, authority)
+      |> MutationContext.validate_policy(&Policy.update?/1)
+
+    context =
+      if Enum.all?(labels, &(&1 in ["core", "elective", "lab"])),
+        do: context,
+        else: MutationContext.add_param_error(context, :labels, "contains an unknown label")
+
+    case context.error do
+      :none -> {:ok, course}
+      :invalid -> {:invalid, context}
+      :not_authorized -> {:not_authorized, context}
+    end
+  end
+
   action("close-registration",
     doc: "Close registration and finalize each student as enrolled, waitlisted, or rejected.",
     params: []

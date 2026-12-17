@@ -104,10 +104,11 @@ defmodule Hawk.OpenApi.Parameters do
   end
 
   defp filter_keys(reader) do
-    if Code.ensure_loaded?(reader) and function_exported?(reader, :filter_keys, 0) do
-      reader.filter_keys() |> Enum.to_list()
-    else
-      []
+    cond do
+      not Code.ensure_loaded?(reader) -> []
+      function_exported?(reader, :public_filter_keys, 0) -> reader.public_filter_keys() |> Enum.to_list()
+      function_exported?(reader, :filter_keys, 0) -> reader.filter_keys() |> Enum.to_list()
+      true -> []
     end
   end
 
@@ -234,7 +235,7 @@ defmodule Hawk.OpenApi.Parameters do
 
   defp reader_coordinate_filters(reader) do
     if Code.ensure_loaded?(reader) and function_exported?(reader, :coordinate_filters, 0) do
-      reader.coordinate_filters()
+      Map.drop(reader.coordinate_filters(), internal_filter_keys(reader))
     else
       %{}
     end
@@ -242,10 +243,16 @@ defmodule Hawk.OpenApi.Parameters do
 
   defp reader_filter_value_types(reader) do
     if Code.ensure_loaded?(reader) and function_exported?(reader, :filter_value_types, 0) do
-      reader.filter_value_types()
+      Map.drop(reader.filter_value_types(), internal_filter_keys(reader))
     else
       %{}
     end
+  end
+
+  defp internal_filter_keys(reader) do
+    if function_exported?(reader, :internal_filter_keys, 0),
+      do: Enum.to_list(reader.internal_filter_keys()),
+      else: []
   end
 
   defp integer_filter_description(resource) do

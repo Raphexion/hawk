@@ -58,7 +58,8 @@ defmodule Hawk.Errors do
   end
 
   defp validation_error({field, {message, opts}}, model, presentation) do
-    pointer = Hawk.JsonApi.Schema.external_pointer(model, field, presentation)
+    {pointer, opts} = Keyword.pop(opts, :hawk_pointer)
+    pointer = pointer || Hawk.JsonApi.Schema.external_pointer(model, field, presentation)
     Error.invalid(pointer, interpolate(message, opts))
   end
 
@@ -67,7 +68,7 @@ defmodule Hawk.Errors do
 
   defp changeset_errors(%Changeset{} = changeset) do
     Map.new(changeset.errors, fn {field, {message, opts}} ->
-      {field, [interpolate(message, opts)]}
+      {field, [interpolate(message, Keyword.delete(opts, :hawk_pointer))]}
     end)
   end
 

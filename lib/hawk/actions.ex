@@ -53,7 +53,11 @@ defmodule Hawk.Actions do
       `open_registration/3`).
     * `:params` — a keyword list or map of `{name, opts}`. Each param takes
       `:type`, `:doc`, `:example`, used for OpenAPI generation and param
-      atomization.
+      atomization, and `:schema`, a map of OpenAPI keywords merged into the
+      param's generated schema (for example `%{items: %{enum: ["a", "b"]}}`
+      or `%{maxItems: 3}`). `:schema` documents the contract; the handler
+      still validates the values, reporting problems with
+      `Hawk.MutationContext.add_param_error/4`.
 
   ## Generated functions
 
@@ -84,7 +88,7 @@ defmodule Hawk.Actions do
     * `:doc` — description surfaced in OpenAPI.
     * `:handler` — the implementing function (default: the name's underscore form).
     * `:params` — `{name, opts}` entries; each opts map supports `:type`, `:doc`,
-      `:example`.
+      `:example`, `:schema`.
   """
   defmacro action(name, opts) when is_list(opts) do
     metadata = action_metadata(name, opts, __CALLER__)
@@ -386,6 +390,19 @@ defmodule Hawk.Actions do
     |> put_if_present(:type, opts[:type], caller)
     |> put_if_present(:doc, opts[:doc], caller)
     |> put_if_present(:example, opts[:example], caller)
+    |> put_param_schema(opts[:schema], caller)
+  end
+
+  defp put_param_schema(map, nil, _caller), do: map
+
+  defp put_param_schema(map, schema, caller) do
+    case literal!(schema, caller) do
+      schema when is_map(schema) ->
+        Map.put(map, :schema, schema)
+
+      other ->
+        raise ArgumentError, "action param :schema must be a map of OpenAPI keywords, got: #{inspect(other)}"
+    end
   end
 
   defp put_if_present(map, _key, nil, _caller), do: map

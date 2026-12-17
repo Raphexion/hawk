@@ -533,11 +533,19 @@ defmodule Hawk.JsonApi.Request do
   defp parse_filter_key!(key, nil) when is_atom(key), do: key
 
   defp parse_filter_key!(key, reader) when is_atom(key) do
-    declared_reader_key!(reader, :filter_keys, Atom.to_string(key), "filter key")
+    declared_reader_key!(reader, public_filter_keys_function(reader), Atom.to_string(key), "filter key")
   end
 
   defp parse_filter_key!(key, reader) when is_binary(key) do
-    declared_reader_key!(reader, :filter_keys, key, "filter key")
+    declared_reader_key!(reader, public_filter_keys_function(reader), key, "filter key")
+  end
+
+  # Internal filters (`filter :key, internal: true`) stay usable by policy
+  # scopes and server code, but are unknown to HTTP clients.
+  defp public_filter_keys_function(reader) do
+    if Code.ensure_loaded?(reader) and function_exported?(reader, :public_filter_keys, 0),
+      do: :public_filter_keys,
+      else: :filter_keys
   end
 
   defp declared_filter_value_type(nil, _key), do: nil

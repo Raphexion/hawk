@@ -91,7 +91,7 @@ defmodule Hawk.Plans.Spec do
     {filters, sorts} =
       if reader && Code.ensure_loaded?(reader) do
         {
-          reader_values(reader, :filter_keys),
+          public_filter_keys(reader),
           reader_values(reader, :sort_keys)
         }
       else
@@ -140,7 +140,8 @@ defmodule Hawk.Plans.Spec do
 
   defp action_params(metadata) do
     Map.new(metadata.params, fn {name, param_meta} ->
-      {name, Map.take(param_meta, [:type, :doc, :example])}
+      param = Map.take(param_meta, [:type, :doc, :example, :schema])
+      {name, if(Map.has_key?(param, :type), do: Map.update!(param, :type, &param_type/1), else: param)}
     end)
   end
 
@@ -179,6 +180,17 @@ defmodule Hawk.Plans.Spec do
       %{related: related} -> Schema.metadata(related).type
       _no_association -> nil
     end
+  end
+
+  # Composite Ecto types such as `{:array, :string}` become nested maps so the
+  # spec stays JSON-encodable: `%{array: :string}`.
+  defp param_type({container, inner}) when container in [:array, :map], do: %{container => param_type(inner)}
+  defp param_type(type), do: type
+
+  defp public_filter_keys(reader) do
+    if function_exported?(reader, :public_filter_keys, 0),
+      do: reader_values(reader, :public_filter_keys),
+      else: reader_values(reader, :filter_keys)
   end
 
   defp reader_values(reader, function) do

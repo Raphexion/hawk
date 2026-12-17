@@ -158,6 +158,7 @@ defmodule Hawk.Reader.Resource do
       @hawk_reader_soft_delete nil
 
       Module.register_attribute(__MODULE__, :hawk_reader_filter_keys, accumulate: true)
+      Module.register_attribute(__MODULE__, :hawk_reader_internal_filter_keys, accumulate: true)
       Module.register_attribute(__MODULE__, :hawk_reader_filter_handlers, accumulate: true)
       Module.register_attribute(__MODULE__, :hawk_reader_filter_value_types, accumulate: true)
       Module.register_attribute(__MODULE__, :hawk_reader_coordinate_filters, accumulate: true)
@@ -213,7 +214,10 @@ defmodule Hawk.Reader.Resource do
   Declares either a custom filter handler or a PostGIS coordinate filter.
 
   A custom block must evaluate to a function of one argument (the supplied
-  filter value) returning an Ecto query fragment or keyword filter.
+  filter value) returning an Ecto query fragment or keyword filter. The
+  function receives the normalized `{operator, value}` tuple. When none of its
+  clauses match, Hawk answers HTTP clients with a 400 that names the filter and
+  operator, rather than a 500.
 
   A coordinate filter uses options instead of a block. Its schema field must
   use `Geo.PostGIS.Geometry` over a database `geography(Point, 4326)` column
@@ -221,44 +225,41 @@ defmodule Hawk.Reader.Resource do
   request.
 
       filter(:location, type: :coordinates, max_radius_meters: 100_000)
+
+  ## Internal filters
+
+  Pass `internal: true` to keep a filter out of the public contract. Policy
+  scopes, queries and server code can still use it, but JSON:API requests
+  reject it as an unknown filter key and OpenAPI does not list it.
+
+      filter(:kind, internal: true)
+
+      filter :visible_to, internal: true do
+        fn {:eq, user_id} -> dynamic([root: row], row.owner_id == ^user_id) end
+      end
   """
   defmacro filter(key, do: block) when is_atom(key) do
-    handler_name = :"__hawk_filter_#{key}__"
-
-    quote do
-      @hawk_reader_filter_keys unquote(key)
-      @hawk_reader_filter_handlers {unquote(key), unquote(handler_name)}
-
-      defp unquote(handler_name)(value) do
-        handler = unquote(block)
-        handler.(value)
-      end
-    end
+    __custom_filter__(key, block, [], __CALLER__, :reader)
   end
 
   defmacro filter(key, opts) when is_atom(key) and is_list(opts) do
-    if Keyword.has_key?(opts, :value) do
-      __object_filter_value_type__(key, opts, __CALLER__)
+    {block, opts} = Keyword.pop(opts, :do)
 
-      raise ArgumentError,
-            "object-valued filter #{inspect(key)} requires a custom handler block"
-    end
-
-    metadata = __coordinate_filter_metadata__(key, opts, __CALLER__)
-
-    quote do
-      @hawk_reader_filter_keys unquote(key)
-      @hawk_reader_coordinate_filters {unquote(key), unquote(Macro.escape(metadata))}
+    if block do
+      __custom_filter__(key, block, opts, __CALLER__, :reader)
+    else
+      __option_filter__(key, opts, __CALLER__)
     end
   end
 
   @doc """
-  Declares an object-valued custom filter.
+  Declares a custom filter with options: `internal: true`, `value: :object`,
+  or both.
 
-  The outer value must be an object. Hawk preserves its nested maps, lists, and
-  scalar leaves, then normalizes it to `{:eq, object}` before invoking the
-  handler. Nested keys remain strings and application code owns validation of
-  the object's members and semantics.
+  With `value: :object`, the outer value must be an object. Hawk preserves its
+  nested maps, lists, and scalar leaves, then normalizes it to `{:eq, object}`
+  before invoking the handler. Nested keys remain strings and application code
+  owns validation of the object's members and semantics.
 
       filter :score_range, value: :object do
         fn {:eq, %{"minimum" => minimum, "maximum" => maximum}} ->
@@ -267,20 +268,115 @@ defmodule Hawk.Reader.Resource do
       end
   """
   defmacro filter(key, opts, do: block) when is_atom(key) and is_list(opts) do
-    value_type = __object_filter_value_type__(key, opts, __CALLER__)
+    __custom_filter__(key, block, opts, __CALLER__, :reader)
+  end
+
+  @doc false
+  def __option_filter__(key, opts, caller) do
+    {internal?, opts} = __internal_filter_option__(key, opts, caller)
+
+    if Keyword.has_key?(opts, :value) do
+      __object_filter_value_type__(key, opts, caller)
+
+      raise ArgumentError,
+            "object-valued filter #{inspect(key)} requires a custom handler block"
+    end
+
+    coordinate =
+      if opts == [] do
+        nil
+      else
+        metadata = __coordinate_filter_metadata__(key, opts, caller)
+
+        quote do
+          @hawk_reader_coordinate_filters {unquote(key), unquote(Macro.escape(metadata))}
+        end
+      end
+
+    quote do
+      @hawk_reader_filter_keys unquote(key)
+      unquote(quote_internal_filter_key(key, internal?))
+      unquote(coordinate)
+    end
+  end
+
+  @doc false
+  def __custom_filter__(key, block, opts, caller, owner) when owner in [:reader, :filter_set] do
+    {internal?, opts} = __internal_filter_option__(key, opts, caller)
     handler_name = :"__hawk_filter_#{key}__"
+
+    value_type =
+      if opts == [] do
+        nil
+      else
+        value_type = __object_filter_value_type__(key, opts, caller)
+
+        quote do
+          @hawk_reader_filter_value_types {unquote(key), unquote(value_type)}
+        end
+      end
+
+    handler =
+      case owner do
+        :reader ->
+          quote do
+            defp unquote(handler_name)(value) do
+              handler = unquote(block)
+              handler.(value)
+            end
+          end
+
+        :filter_set ->
+          quote do
+            @doc false
+            def unquote(handler_name)(value) do
+              handler = unquote(block)
+              handler.(value)
+            end
+          end
+      end
 
     quote do
       @hawk_reader_filter_keys unquote(key)
       @hawk_reader_filter_handlers {unquote(key), unquote(handler_name)}
-      @hawk_reader_filter_value_types {unquote(key), unquote(value_type)}
-
-      defp unquote(handler_name)(value) do
-        handler = unquote(block)
-        handler.(value)
-      end
+      unquote(quote_internal_filter_key(key, internal?))
+      unquote(value_type)
+      unquote(handler)
     end
   end
+
+  @doc false
+  def __internal_filter_option__(key, opts, caller) do
+    unless Keyword.keyword?(opts) do
+      raise ArgumentError, "filter #{inspect(key)} options must be a keyword list"
+    end
+
+    case Keyword.pop_values(opts, :internal) do
+      {[], opts} ->
+        {false, opts}
+
+      {[value], opts} ->
+        case Macro.expand(value, caller) do
+          internal? when is_boolean(internal?) ->
+            {internal?, opts}
+
+          other ->
+            raise ArgumentError,
+                  "filter #{inspect(key)} option :internal must be a boolean, got: #{Macro.to_string(other)}"
+        end
+
+      {_values, _opts} ->
+        raise ArgumentError, "duplicate filter option :internal for #{inspect(key)}"
+    end
+  end
+
+  defp quote_internal_filter_key(key, true) do
+    quote do
+      @hawk_reader_internal_filter_keys unquote(key)
+    end
+  end
+
+  defp quote_internal_filter_key(_key, false), do: nil
 
   @doc """
   Imports a resource-specific `Hawk.Reader.FilterSet`.
@@ -455,6 +551,7 @@ defmodule Hawk.Reader.Resource do
   defp reader_declarations(module) do
     %{
       filter_keys: reversed_attribute(module, :hawk_reader_filter_keys),
+      internal_filter_keys: reversed_attribute(module, :hawk_reader_internal_filter_keys),
       filter_handlers: reversed_attribute(module, :hawk_reader_filter_handlers),
       filter_value_types: reversed_attribute(module, :hawk_reader_filter_value_types),
       coordinate_filters: reversed_attribute(module, :hawk_reader_coordinate_filters),
@@ -478,6 +575,7 @@ defmodule Hawk.Reader.Resource do
   defp quote_reader(declarations, schema, source_query?) do
     quote_filter_metadata_functions(declarations, schema) ++
       [
+        quote_filter_visibility_functions(),
         quote_reader_metadata_functions(declarations),
         quote_source_query_metadata_function(),
         quote_public_reader_functions(source_query?),
@@ -498,6 +596,7 @@ defmodule Hawk.Reader.Resource do
             source: __MODULE__,
             schema: unquote(schema),
             filter_keys: MapSet.new(unquote(declarations.filter_keys)),
+            internal_filter_keys: MapSet.new(unquote(declarations.internal_filter_keys)),
             filter_handlers: Map.new([unquote_splicing(handler_entries)]),
             filter_value_types: Map.new([unquote_splicing(filter_value_type_entries)]),
             coordinate_filters: Map.new([unquote_splicing(coordinate_filter_entries)]),
@@ -521,6 +620,21 @@ defmodule Hawk.Reader.Resource do
         def join_plan, do: filter_declarations().join_plan
       end
     ]
+  end
+
+  defp quote_filter_visibility_functions do
+    quote do
+      @doc """
+      Filter keys declared with `internal: true`: usable by policy scopes,
+      queries and server code, but not by API clients.
+      """
+      def internal_filter_keys, do: filter_declarations().internal_filter_keys
+
+      @doc """
+      Filter keys API clients may send and OpenAPI documents.
+      """
+      def public_filter_keys, do: MapSet.difference(filter_keys(), internal_filter_keys())
+    end
   end
 
   defp quote_reader_metadata_functions(declarations) do

@@ -121,7 +121,7 @@ defmodule Hawk.Reader.FilterCompiler do
   defp reject_all_attach_trigger!(_field, _compiled, _attach_trigger_keys), do: :ok
 
   defp run_handler!(field, handler, value) when is_function(handler, 1) do
-    case handler.(value) do
+    case call_handler!(field, handler, value) do
       %Ecto.Query.DynamicExpr{} = dynamic ->
         dynamic
 
@@ -135,6 +135,40 @@ defmodule Hawk.Reader.FilterCompiler do
         raise ArgumentError,
               "filter handler #{inspect(field)} returned unsupported value #{inspect(unsupported)}"
     end
+  end
+
+  # A custom handler is a set of `fn` clauses over `{operator, value}`. When no
+  # clause matches, the client sent an operator or value the filter does not
+  # support: a client error, not a server crash. Only clause errors raised by
+  # the code in the handler's own block (the compiler names those functions
+  # `-__hawk_filter_<key>__/1-fun-N-` or `...-inlined-N-`) are translated;
+  # errors raised deeper, in application helpers, still propagate.
+  defp call_handler!(field, handler, value) do
+    handler.(value)
+  rescue
+    error in FunctionClauseError ->
+      if own_handler_clause_error?(error, field, handler) do
+        reraise ArgumentError, [message: unsupported_handler_value(field, value)], __STACKTRACE__
+      else
+        reraise error, __STACKTRACE__
+      end
+  end
+
+  defp own_handler_clause_error?(%FunctionClauseError{module: module, function: function, arity: 1}, field, handler) do
+    {:module, handler_module} = Function.info(handler, :module)
+
+    module == handler_module and
+      String.starts_with?(Atom.to_string(function), "-__hawk_filter_#{field}__/1-")
+  end
+
+  defp own_handler_clause_error?(_error, _field, _handler), do: false
+
+  defp unsupported_handler_value(field, {operator, _operand}) when is_atom(operator) do
+    "filter #{inspect(to_string(field))} does not support operator #{inspect(operator)} with the given value"
+  end
+
+  defp unsupported_handler_value(field, _value) do
+    "filter #{inspect(to_string(field))} does not support the given value"
   end
 
   defp compile_root_field_value(schema, field, value) do

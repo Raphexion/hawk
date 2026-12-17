@@ -52,6 +52,7 @@ defmodule Hawk.Reader.FilterSet do
           required(:source) => module(),
           required(:schema) => module(),
           required(:filter_keys) => MapSet.t(atom()),
+          required(:internal_filter_keys) => MapSet.t(atom()),
           required(:filter_handlers) => FilterCompiler.handlers(),
           required(:filter_value_types) => %{optional(atom()) => :object},
           required(:coordinate_filters) => %{optional(atom()) => Hawk.Reader.Coordinates.options()},
@@ -72,6 +73,7 @@ defmodule Hawk.Reader.FilterSet do
       @hawk_filter_set_schema unquote(schema)
 
       Module.register_attribute(__MODULE__, :hawk_reader_filter_keys, accumulate: true)
+      Module.register_attribute(__MODULE__, :hawk_reader_internal_filter_keys, accumulate: true)
       Module.register_attribute(__MODULE__, :hawk_reader_filter_handlers, accumulate: true)
       Module.register_attribute(__MODULE__, :hawk_reader_filter_value_types, accumulate: true)
       Module.register_attribute(__MODULE__, :hawk_reader_coordinate_filters, accumulate: true)
@@ -92,59 +94,33 @@ defmodule Hawk.Reader.FilterSet do
 
   @doc """
   Declares a custom filter handler owned by this filter set.
+
+  Accepts the same options as `Hawk.Reader.Resource.filter/2` and
+  `Hawk.Reader.Resource.filter/3`, including `internal: true`.
   """
   defmacro filter(key, do: block) when is_atom(key) do
-    handler_name = :"__hawk_filter_#{key}__"
-
-    quote do
-      @hawk_reader_filter_keys unquote(key)
-      @hawk_reader_filter_handlers {unquote(key), unquote(handler_name)}
-
-      @doc false
-      def unquote(handler_name)(value) do
-        handler = unquote(block)
-        handler.(value)
-      end
-    end
+    Hawk.Reader.Resource.__custom_filter__(key, block, [], __CALLER__, :filter_set)
   end
 
   defmacro filter(key, opts) when is_atom(key) and is_list(opts) do
-    if Keyword.has_key?(opts, :value) do
-      Hawk.Reader.Resource.__object_filter_value_type__(key, opts, __CALLER__)
+    {block, opts} = Keyword.pop(opts, :do)
 
-      raise ArgumentError,
-            "object-valued filter #{inspect(key)} requires a custom handler block"
-    end
-
-    metadata = Hawk.Reader.Resource.__coordinate_filter_metadata__(key, opts, __CALLER__)
-
-    quote do
-      @hawk_reader_filter_keys unquote(key)
-      @hawk_reader_coordinate_filters {unquote(key), unquote(Macro.escape(metadata))}
+    if block do
+      Hawk.Reader.Resource.__custom_filter__(key, block, opts, __CALLER__, :filter_set)
+    else
+      Hawk.Reader.Resource.__option_filter__(key, opts, __CALLER__)
     end
   end
 
   @doc """
-  Declares an object-valued custom filter owned by this filter set.
+  Declares a custom filter with options (`internal: true`, `value: :object`)
+  owned by this filter set.
 
-  The handler receives `{:eq, object}` after normal filter normalization.
-  Nested keys remain strings.
+  With `value: :object` the handler receives `{:eq, object}` after normal
+  filter normalization. Nested keys remain strings.
   """
   defmacro filter(key, opts, do: block) when is_atom(key) and is_list(opts) do
-    value_type = Hawk.Reader.Resource.__object_filter_value_type__(key, opts, __CALLER__)
-    handler_name = :"__hawk_filter_#{key}__"
-
-    quote do
-      @hawk_reader_filter_keys unquote(key)
-      @hawk_reader_filter_handlers {unquote(key), unquote(handler_name)}
-      @hawk_reader_filter_value_types {unquote(key), unquote(value_type)}
-
-      @doc false
-      def unquote(handler_name)(value) do
-        handler = unquote(block)
-        handler.(value)
-      end
-    end
+    Hawk.Reader.Resource.__custom_filter__(key, block, opts, __CALLER__, :filter_set)
   end
 
   @doc """
@@ -176,6 +152,7 @@ defmodule Hawk.Reader.FilterSet do
   @doc false
   defmacro __before_compile__(env) do
     filter_keys = reversed_attribute(env.module, :hawk_reader_filter_keys)
+    internal_filter_keys = reversed_attribute(env.module, :hawk_reader_internal_filter_keys)
     filter_handlers = reversed_attribute(env.module, :hawk_reader_filter_handlers)
     filter_value_types = reversed_attribute(env.module, :hawk_reader_filter_value_types)
     coordinate_filters = reversed_attribute(env.module, :hawk_reader_coordinate_filters)
@@ -227,6 +204,7 @@ defmodule Hawk.Reader.FilterSet do
           source: __MODULE__,
           schema: unquote(schema),
           filter_keys: MapSet.new(unquote(filter_keys)),
+          internal_filter_keys: MapSet.new(unquote(internal_filter_keys)),
           filter_handlers: Map.new([unquote_splicing(handler_entries)]),
           filter_value_types: Map.new([unquote_splicing(filter_value_type_entries)]),
           coordinate_filters: Map.new([unquote_splicing(coordinate_entries)]),
@@ -272,6 +250,7 @@ defmodule Hawk.Reader.FilterSet do
       source: local.source,
       schema: schema,
       filter_keys: union(declarations, :filter_keys),
+      internal_filter_keys: union(declarations, :internal_filter_keys),
       filter_handlers: merge_maps(declarations, :filter_handlers),
       filter_value_types: merge_maps(declarations, :filter_value_types),
       coordinate_filters: merge_maps(declarations, :coordinate_filters),
@@ -287,6 +266,7 @@ defmodule Hawk.Reader.FilterSet do
       source: reader,
       schema: schema,
       filter_keys: MapSet.new(local_filter_keys),
+      internal_filter_keys: MapSet.new(),
       filter_handlers: %{},
       filter_value_types: %{},
       coordinate_filters: %{},

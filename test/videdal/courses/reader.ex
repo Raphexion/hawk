@@ -20,6 +20,16 @@ defmodule Videdal.Courses.Reader do
     end
   end
 
+  # Server-only filters: usable by policy scopes and application code, but
+  # unknown to HTTP clients and absent from OpenAPI.
+  filter(:waitlist_count, internal: true)
+
+  filter :taught_by, internal: true do
+    fn {:eq, teacher_id} ->
+      dynamic([root: course], course.teacher_id == ^teacher_id)
+    end
+  end
+
   sort(:id)
   sort(:title)
 

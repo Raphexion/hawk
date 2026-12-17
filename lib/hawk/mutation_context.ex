@@ -86,6 +86,19 @@ defmodule Hawk.MutationContext do
   end
 
   @doc """
+  Adds a validation error for a custom action parameter and marks the context
+  invalid.
+
+  JSON:API renders it with `source.pointer` `/meta/<param>`, the place the
+  client sent the value, rather than `/data/attributes/<field>`. LiveView
+  error maps key it by `param`, like `add_error/4`.
+  """
+  @spec add_param_error(t(), atom(), String.t(), keyword()) :: t()
+  def add_param_error(%__MODULE__{} = context, param, message, opts \\ []) when is_atom(param) do
+    add_error(context, param, message, Keyword.put(opts, :hawk_pointer, "/meta/#{param}"))
+  end
+
+  @doc """
   Runs a function only while the context has no error.
   """
   @spec guard(t(), (t() -> t())) :: t()

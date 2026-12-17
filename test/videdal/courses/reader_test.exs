@@ -5,8 +5,11 @@ defmodule Videdal.Courses.ReaderTest do
   alias Videdal.Courses.Reader
 
   test "declares the resource filter keys and preloads" do
-    assert Reader.filter_keys() ==
-             MapSet.new([:id, :title, :school_id, :teacher_id, :similar_to_course_id, :school_name, :teacher_name])
+    public = [:id, :title, :school_id, :teacher_id, :similar_to_course_id, :school_name, :teacher_name]
+
+    assert Reader.public_filter_keys() == MapSet.new(public)
+    assert Reader.internal_filter_keys() == MapSet.new([:waitlist_count, :taught_by])
+    assert Reader.filter_keys() == MapSet.new(public ++ [:waitlist_count, :taught_by])
 
     assert Reader.preload_keys() == MapSet.new([:school, :teacher, :grades, :enrollments])
     assert Reader.preload_readers() == %{}
