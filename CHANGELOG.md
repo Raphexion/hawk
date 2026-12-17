@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Reader and `Hawk.Reader.FilterSet` filters accept `internal: true`. Internal
+  filters work for policy scopes, queries and server code, but JSON:API
+  requests reject them as unknown filter keys, and OpenAPI and the plans spec
+  leave them out. Readers expose `public_filter_keys/0` and
+  `internal_filter_keys/0` beside `filter_keys/0`.
+- `Hawk.MutationContext.add_param_error/4` reports an action param error whose
+  JSON:API `source.pointer` is `/meta/<param>`.
+- Action params accept `:schema`, a map of OpenAPI keywords merged over the
+  generated param schema (for example an `enum` for array items or
+  `maxItems`). The plans spec includes it.
+
+### Fixed
+
+- A custom filter handler with no clause for the requested operator or value
+  now answers `400` naming the filter and operator, instead of crashing with a
+  `500`. Clause errors raised deeper in application code still propagate.
+- The plans spec (`mix hawk.plans.spec`) no longer fails to encode actions with
+  composite param types such as `{:array, :string}`; they render as
+  `%{array: :string}`.
+
 ## [0.14.1] - 2026-12-17
 
 ### Fixed

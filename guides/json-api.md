@@ -219,6 +219,37 @@ semantics. The same nested query shape applies to other declared filters:
 /api/v1/courses?filter[school_id]=school-1&filter[active][eq]=true&filter[name][ilike]=%25math%25
 ```
 
+### Custom handlers and operators
+
+A custom handler receives the normalized `{operator, value}` tuple and decides
+which operators it supports by the clauses it declares. When no clause matches,
+Hawk answers `400` with a detail naming the filter and operator (for example
+`filter "kind" does not support operator :neq with the given value`) instead of
+a `500`. Only clause errors from the handler's own block are translated; a
+`FunctionClauseError` raised by a helper the handler calls still propagates, so
+real bugs are not hidden.
+
+### Internal filters
+
+Some Reader filters exist only for policy scopes, queries, or server code, such
+as a `visible_to` scope or a column a LiveView narrows by. Declare them with
+`internal: true` to keep them out of the public contract:
+
+```elixir
+filter(:kind, internal: true)
+
+filter :visible_to, internal: true do
+  fn {:eq, user_id} -> dynamic([root: row], row.owner_id == ^user_id) end
+end
+```
+
+Server code and policy read filters use them as before. JSON:API requests that
+send them get `400 unknown filter key`, and OpenAPI and the plans spec do not
+list them. Readers expose `filter_keys/0` (every key), `public_filter_keys/0`,
+and `internal_filter_keys/0`. `Hawk.Reader.FilterSet` filters accept the same
+option. A `Hawk.Query` may map a public query filter onto an internal source
+filter: the query declares its own public contract.
+
 ### Structured custom filter values
 
 Custom Reader filters can explicitly opt into structured JSON:API objects:

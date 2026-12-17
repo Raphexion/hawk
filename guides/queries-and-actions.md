@@ -142,6 +142,37 @@ The top-level `meta` object is required, including for actions with no declared
 parameters (`{"meta": {}}`). Missing or non-object `meta` returns `400`; the
 OpenAPI request schema carries the same requirement.
 
+### Describing and validating action params
+
+A param's `:schema` is a map of OpenAPI keywords merged over the schema Hawk
+generates from `:type`. The merge is shallow, so restate nested keys you keep:
+
+```elixir
+action "choose-traits",
+  params: [
+    keys: [
+      type: {:array, :string},
+      doc: "Trait keys, in order.",
+      schema: %{items: %{type: "string", enum: ["brave", "curious"]}, maxItems: 3}
+    ]
+  ]
+```
+
+`:schema` documents the contract; Hawk does not validate params against it. The
+handler validates them and reports problems with
+`Hawk.MutationContext.add_param_error/4`. JSON:API renders those errors with a
+`source.pointer` of `/meta/<param>`, where the client sent the value, rather
+than `/data/attributes/<field>`:
+
+```elixir
+context =
+  course
+  |> MutationContext.update(%{}, authority)
+  |> MutationContext.add_param_error(:keys, "must list at most %{count} traits", count: 3)
+```
+
+LiveView error maps key the message by the param name, like `add_error/4`.
+
 ### Two-phase actions: `build` for validate-without-commit
 
 An action that composes multiple writers can opt into a validate phase by
