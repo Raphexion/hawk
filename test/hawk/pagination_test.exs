@@ -13,6 +13,17 @@ defmodule Hawk.PaginationTest.CustomReader do
   sort(:id)
 end
 
+defmodule Hawk.PaginationTest.NullableReader do
+  use Hawk.Reader.Resource,
+    repo: Videdal.Repo,
+    schema: Videdal.CourseRoster,
+    policy: Videdal.CourseRosters.Policy,
+    default_sort: [asc: :title]
+
+  filter(:course_id)
+  sort(:title)
+end
+
 defmodule Hawk.PaginationTest do
   use Videdal.DatabaseCase, async: true
 
@@ -20,6 +31,34 @@ defmodule Hawk.PaginationTest do
   alias Hawk.PaginationTest.CustomReader
   alias Videdal.Courses
   alias Videdal.Courses.Reader
+
+  for direction <- [:asc, :desc, :asc_nulls_first, :asc_nulls_last, :desc_nulls_first, :desc_nulls_last] do
+    test "cursor pagination visits every nullable row exactly once with #{direction}" do
+      for title <- [nil, nil, "A", "A", "B"] do
+        Repo.insert!(%Videdal.CourseRoster{course_id: Ecto.UUID.generate(), title: title})
+      end
+
+      opts = [authority: Authority.system(), sort: [{unquote(direction), :title}]]
+      expected = Hawk.PaginationTest.NullableReader.all(opts)
+
+      for total? <- [false, true] do
+        {ids, _cursor} =
+          Enum.reduce(1..length(expected), {[], nil}, fn index, {ids, cursor} ->
+            page = %{size: 1, total: total?, after: cursor}
+            result = Hawk.PaginationTest.NullableReader.page(Keyword.put(opts, :page, page))
+
+            assert [entry] = result.entries
+            assert result.has_more? == index < length(expected)
+            if result.has_more?, do: assert(is_binary(result.next_cursor))
+            if total?, do: assert(result.total_count == length(expected))
+
+            {ids ++ [entry.course_id], result.next_cursor}
+          end)
+
+        assert ids == Enum.map(expected, & &1.course_id)
+      end
+    end
+  end
 
   test "readers declare sortable fields" do
     assert Reader.sort_keys() == MapSet.new([:id, :title])

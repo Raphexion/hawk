@@ -17,6 +17,34 @@ defmodule Hawk.JsonApiControllerErrorBoundaryTest do
   @teacher_id Videdal.teacher_id()
   @school_admin Authority.new(:school_admin, @school_admin_id, scopes: %{school_id: @school_id})
 
+  test "invalid UUID filter operands return JSON:API 400 errors" do
+    for value <- ["not-a-uuid", %{"in" => [Videdal.course_id(), "not-a-uuid"]}] do
+      response = ErrorBoundaryCoursesController.index(conn(@school_admin), %{"filter" => %{"id" => value}})
+
+      assert response.status == 400
+      assert [%{status: "400", code: "bad_request", detail: "invalid filter value"}] = resp(response).errors
+    end
+  end
+
+  test "invalid boolean and custom date filter operands return JSON:API 400 errors" do
+    for {resource, filter} <- [
+          {Videdal.Students, %{"active" => "perhaps"}},
+          {Videdal.Enrollments, %{"enrolled_on_or_after" => "not-a-date"}}
+        ] do
+      response =
+        Hawk.JsonApi.Controller.index(
+          conn(@school_admin),
+          resource,
+          resource.__hawk_resource__(:model),
+          resource.__hawk_resource__(:reader),
+          %{"filter" => filter}
+        )
+
+      assert response.status == 400
+      assert [%{status: "400", code: "bad_request", detail: "invalid filter value"}] = resp(response).errors
+    end
+  end
+
   test "invalid sort returns a JSON:API 400 error" do
     conn =
       ErrorBoundaryCoursesController.index(conn(@school_admin), %{

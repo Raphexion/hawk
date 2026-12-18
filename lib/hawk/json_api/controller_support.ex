@@ -15,6 +15,10 @@ defmodule Hawk.JsonApi.ControllerSupport do
     end
   rescue
     error in ArgumentError -> json(conn, 400, bad_request(presentation(conn), error.message))
+    # Ecto and its adapter validate typed operands, including custom filters.
+    # The exception message contains the full query and policy values, so it
+    # must not be sent to the client.
+    _error in Ecto.Query.CastError -> json(conn, 400, bad_request(presentation(conn), "invalid filter value"))
   end
 
   def authority!(%{assigns: %{hawk_authority: authority}}, _public?), do: authority
@@ -76,6 +80,18 @@ defmodule Hawk.JsonApi.ControllerSupport do
     model
     |> Schema.metadata(presentation)
     |> then(&Schema.select_fields(model, &1, authority, fields, Schema.identity_for_facade(resource)))
+  end
+
+  # Sparse fieldsets control rendering, but an explicitly requested include
+  # still needs its association's owner key to load the related record.
+  def include_owner_keys(fields, model, preloads) do
+    owner_keys =
+      Enum.map(preloads, fn preload ->
+        name = if is_tuple(preload), do: elem(preload, 0), else: preload
+        model.__schema__(:association, name).owner_key
+      end)
+
+    Enum.uniq(fields ++ owner_keys)
   end
 
   def not_found(resource) do

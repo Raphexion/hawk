@@ -755,13 +755,6 @@ defmodule Hawk.Reader do
 
   defp validate_page_mode!(page), do: page
 
-  defp cursor_supported?(model, sort) do
-    Cursor.configured?() and
-      Enum.all?(sort, fn {direction, field} ->
-        direction in [:asc, :desc] and not is_nil(Map.get(model, field))
-      end)
-  end
-
   defp lookahead_page(%{size: size} = page) when is_integer(size) do
     page
     |> Map.put(:offset_size, size)
@@ -781,7 +774,7 @@ defmodule Hawk.Reader do
   defp next_cursor(entries, true, sort) do
     model = List.last(entries)
 
-    if cursor_supported?(model, sort) do
+    if Cursor.configured?() do
       Cursor.encode(sort, model)
     end
   end
@@ -802,21 +795,36 @@ defmodule Hawk.Reader do
 
   defp cursor_dynamic([], result, _equal), do: result
 
-  defp cursor_dynamic([{{direction, _field}, value} | _rest], _result, _equal)
-       when is_nil(value) or direction in [:asc_nulls_first, :asc_nulls_last, :desc_nulls_first, :desc_nulls_last] do
-    raise ArgumentError, "page[after] does not support nullable sort values or explicit null ordering"
+  defp cursor_dynamic([{{direction, field}, value} | rest], result, equal) do
+    comparison = cursor_comparison(direction, field, value)
+    result = dynamic(^result or (^equal and ^comparison))
+    field_equal = cursor_equal(field, value)
+    equal = dynamic(^equal and ^field_equal)
+    cursor_dynamic(rest, result, equal)
   end
 
-  defp cursor_dynamic([{{direction, field}, value} | rest], result, equal) do
+  defp cursor_comparison(direction, field, nil) do
+    if nulls_first?(direction),
+      do: dynamic([root: row], not is_nil(field(row, ^field))),
+      else: dynamic(false)
+  end
+
+  defp cursor_comparison(direction, field, value) do
     comparison =
-      if direction == :desc,
+      if direction in [:desc, :desc_nulls_first, :desc_nulls_last],
         do: dynamic([root: row], field(row, ^field) < ^value),
         else: dynamic([root: row], field(row, ^field) > ^value)
 
-    result = dynamic(^result or (^equal and ^comparison))
-    equal = dynamic([root: row], ^equal and field(row, ^field) == ^value)
-    cursor_dynamic(rest, result, equal)
+    if nulls_first?(direction),
+      do: comparison,
+      else: dynamic([root: row], ^comparison or is_nil(field(row, ^field)))
   end
+
+  defp cursor_equal(field, nil), do: dynamic([root: row], is_nil(field(row, ^field)))
+  defp cursor_equal(field, value), do: dynamic([root: row], field(row, ^field) == ^value)
+
+  # PostgreSQL defaults to NULLS LAST for ASC and NULLS FIRST for DESC.
+  defp nulls_first?(direction), do: direction in [:desc, :asc_nulls_first, :desc_nulls_first]
 
   defp apply_sort(query, sort) do
     Enum.reduce(sort, query, fn {dir, column}, query ->

@@ -10,7 +10,7 @@ defmodule Hawk.JsonApi.Controller do
   otherwise Hawk returns `406`.
   """
 
-  import Hawk.JsonApi.ControllerSupport, only: [not_found: 1, read_select: 5, respond: 5]
+  import Hawk.JsonApi.ControllerSupport, only: [include_owner_keys: 3, not_found: 1, read_select: 5, respond: 5]
 
   alias Hawk.JsonApi.Controller, as: JsonApiController
   alias Hawk.JsonApi.Controller.{Actions, Relationships}
@@ -174,15 +174,19 @@ defmodule Hawk.JsonApi.Controller do
       presentation = ControllerSupport.presentation(conn, resource)
       fields = Request.sparse_fieldsets(params)
 
-      select = read_select(resource, model, authority, fields, presentation)
-
       opts =
         params
         |> Request.request_options(reader: reader, model: model, authority: authority, presentation: presentation)
         |> Keyword.put(:authority, authority)
         |> Keyword.put(:context, request_context(conn))
         |> Keyword.put(:fields, fields)
-        |> Keyword.put(:select, select)
+
+      select =
+        resource
+        |> read_select(model, authority, fields, presentation)
+        |> include_owner_keys(model, Keyword.get(opts, :preloads, []))
+
+      opts = Keyword.put(opts, :select, select)
 
       result = resource.page(opts)
       models = result.entries
@@ -212,81 +216,70 @@ defmodule Hawk.JsonApi.Controller do
     do_show(conn, resource, model, id, params, public?)
   end
 
-  defp do_show(conn, resource, _model, id, params, public?) do
+  defp do_show(conn, resource, model, id, params, public?) do
     with_error_boundary(conn, fn ->
       authority = authority!(conn, public?)
       presentation = ControllerSupport.presentation(conn, resource)
       context = request_context(conn)
       fields = Request.sparse_fieldsets(params)
+      reader = resource.__hawk_resource__(:reader)
 
-      case Request.member_id!(id) do
-        {:uuid, uuid} -> show_by_uuid(conn, resource, authority, context, uuid, fields, presentation)
-        {:short_id, prefix} -> show_by_short_id(conn, resource, authority, context, prefix, fields, presentation)
+      opts =
+        params
+        |> Map.take(["include"])
+        |> Request.request_options(
+          reader: reader,
+          model: model,
+          authority: authority,
+          presentation: presentation
+        )
+        |> Keyword.put(:authority, authority)
+        |> Keyword.put(:context, context)
+        |> Keyword.put(:fields, fields)
+
+      document_opts = opts |> Keyword.put(:links, true) |> Keyword.put(:presentation, presentation)
+
+      select =
+        resource
+        |> read_select(model, authority, fields, presentation)
+        |> include_owner_keys(model, Keyword.get(opts, :preloads, []))
+
+      read_opts = Keyword.put(opts, :select, select)
+
+      case fetch_member(resource, Request.member_id!(id), read_opts) do
+        {:ok, model} ->
+          json(conn, 200, Document.document(model, document_opts))
+
+        :not_found ->
+          json(conn, 404, not_found(resource))
+
+        {:ambiguous, prefix} ->
+          json(
+            conn,
+            400,
+            ControllerSupport.bad_request(presentation, "id prefix #{inspect(prefix)} is ambiguous")
+          )
       end
     end)
   end
 
-  defp show_by_uuid(conn, resource, authority, context, uuid, fields, presentation) do
+  defp fetch_member(resource, {:uuid, uuid}, opts) do
     identity = Hawk.JsonApi.Schema.identity_for_facade(resource)
-    model = resource.__hawk_resource__(:model)
-    select = read_select(resource, model, authority, fields, presentation)
-
-    case resource.one(authority: authority, context: context, filter: %{identity => uuid}, select: select) do
-      {:ok, model} ->
-        json(
-          conn,
-          200,
-          Document.document(model,
-            authority: authority,
-            context: context,
-            links: true,
-            fields: fields,
-            presentation: presentation
-          )
-        )
-
-      :not_found ->
-        json(conn, 404, not_found(resource))
-    end
+    resource.one(Keyword.put(opts, :filter, %{identity => uuid}))
   end
 
-  defp show_by_short_id(conn, resource, authority, context, prefix, fields, presentation) do
+  defp fetch_member(resource, {:short_id, prefix}, opts) do
     identity = Hawk.JsonApi.Schema.identity_for_facade(resource)
-    model = resource.__hawk_resource__(:model)
-    select = read_select(resource, model, authority, fields, presentation)
 
-    case resource.all(
-           authority: authority,
-           context: context,
-           filter: Request.short_id_filter(prefix, identity),
-           page: %{size: 2},
-           select: select
-         ) do
-      [model] ->
-        json(
-          conn,
-          200,
-          Document.document(model,
-            authority: authority,
-            context: context,
-            links: true,
-            fields: fields,
-            presentation: presentation
-          )
-        )
+    opts =
+      opts
+      |> Keyword.put(:filter, Request.short_id_filter(prefix, identity))
+      |> Keyword.put(:page, %{size: 2})
 
-      [] ->
-        json(conn, 404, not_found(resource))
-
-      [_first, _second | _rest] ->
-        json(
-          conn,
-          400,
-          ControllerSupport.bad_request(
-            ControllerSupport.presentation(conn, resource),
-            "id prefix #{inspect(prefix)} is ambiguous"
-          )
-        )
+    case resource.all(opts) do
+      [model] -> {:ok, model}
+      [] -> :not_found
+      [_first, _second | _rest] -> {:ambiguous, prefix}
     end
   end
 

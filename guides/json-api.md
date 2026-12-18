@@ -363,3 +363,15 @@ resource type, including included resources:
 ```text
 /api/v1/courses?include=teacher&fields[courses]=title,teacher&fields[teachers]=name
 ```
+
+Member GETs also accept `include`, with either a full UUID or a short ID:
+
+```text
+/api/v1/courses/1234abcd?include=teacher,grades.student
+```
+
+Each included relationship is loaded through its own reader and policy.
+Unknown or role-hidden include paths return `400`. On both collection and
+member GETs, a sparse fieldset can omit a relationship while that
+relationship's resource is still requested through `include`; the response
+keeps the fieldset and renders the accessible related resource in `included`.

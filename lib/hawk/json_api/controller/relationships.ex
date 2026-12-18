@@ -6,7 +6,15 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   import Ecto.Query
 
   import Hawk.JsonApi.ControllerSupport,
-    only: [with_error_boundary: 2, authority!: 2, request_context: 1, json: 3, not_found: 1, read_select: 5]
+    only: [
+      with_error_boundary: 2,
+      authority!: 2,
+      request_context: 1,
+      json: 3,
+      not_found: 1,
+      read_select: 5,
+      include_owner_keys: 3
+    ]
 
   alias Hawk.JsonApi.{ControllerSupport, Document, Request, Schema}
 
@@ -25,6 +33,7 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   defp do_relationship(conn, resource, model, reader, id, relationship_name, params, public?) do
     with_error_boundary(conn, fn ->
       authority = authority!(conn, public?)
+      reject_cursor!(params)
       presentation = ControllerSupport.presentation(conn, resource)
 
       with_relationship(conn, model, relationship_name, authority, presentation, fn relationship ->
@@ -59,6 +68,7 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   defp do_related(conn, resource, model, reader, id, relationship_name, params, public?) do
     with_error_boundary(conn, fn ->
       authority = authority!(conn, public?)
+      reject_cursor!(params)
       presentation = ControllerSupport.presentation(conn, resource)
       fields = Request.sparse_fieldsets(params)
 
@@ -133,7 +143,10 @@ defmodule Hawk.JsonApi.Controller.Relationships do
            context: request_context(conn),
            filter: %{identity => normalize_id(id)},
            preloads: [relationship],
-           select: read_select(resource, model, authority, fields, presentation)
+           select:
+             resource
+             |> read_select(model, authority, fields, presentation)
+             |> include_owner_keys(model, [relationship])
          ) do
       {:ok, model} ->
         json(
@@ -426,4 +439,10 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   end
 
   defp normalize_id(id), do: Request.validate_uuid!(id)
+
+  defp reject_cursor!(%{"page" => %{"after" => cursor}}) when not is_nil(cursor) do
+    raise ArgumentError, "relationship endpoints do not support page[after]; use page[number] instead"
+  end
+
+  defp reject_cursor!(_params), do: :ok
 end

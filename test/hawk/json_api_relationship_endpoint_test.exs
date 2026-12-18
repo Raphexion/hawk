@@ -13,6 +13,43 @@ defmodule Hawk.JsonApiRelationshipEndpointTest do
   alias Hawk.Authority
   alias Hawk.JsonApiRelationshipEndpointTest.Controller
 
+  test "both relationship endpoints reject cursor pagination" do
+    course = insert(:course)
+    grade = insert(:grade, course_id: course.id)
+    cursor = Hawk.Reader.Cursor.encode([asc: :id], grade)
+
+    for endpoint <- [:relationship, :related], after_cursor <- [cursor, "invalid"] do
+      response =
+        apply(Controller, endpoint, [
+          conn(Authority.system()),
+          %{"id" => course.id, "relationship" => "grades", "page" => %{"size" => "1", "after" => after_cursor}}
+        ])
+
+      assert response.status == 400
+      assert [%{code: "bad_request", detail: detail}] = resp(response).errors
+      assert detail =~ "page[after]"
+      assert detail =~ "page[number]"
+    end
+  end
+
+  test "both relationship endpoints still advance numbered pages" do
+    course = insert(:course)
+    grades = for _ <- 1..2, do: insert(:grade, course_id: course.id)
+    [first, second] = Enum.sort_by(grades, & &1.id)
+
+    for endpoint <- [:relationship, :related], {number, expected} <- [{1, first}, {2, second}] do
+      response =
+        apply(Controller, endpoint, [
+          conn(Authority.system()),
+          %{"id" => course.id, "relationship" => "grades", "page" => %{"size" => "1", "number" => number}}
+        ])
+
+      assert response.status == 200
+      assert [%{id: id}] = resp(response).data
+      assert id == expected.id
+    end
+  end
+
   test "show documents include self links for resources and relationships" do
     school = insert(:school)
     teacher = insert(:teacher, school_id: school.id)

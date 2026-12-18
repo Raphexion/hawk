@@ -343,11 +343,17 @@ combined with `page[number]`; page-number and shorthand `page_size` /
 `page_number` parameters remain supported. For Hawk Reader-backed resources,
 the internal look-ahead row changes only the SQL limit; numbered-page offsets
 continue to use the requested page size. All sorts gain the resource identity
-as a deterministic tie-breaker. Direct
+as a deterministic tie-breaker. Reader cursors support nullable sort values and
+the explicit `asc_nulls_first`, `asc_nulls_last`, `desc_nulls_first`, and
+`desc_nulls_last` sort directions available to server callers. Direct
 `has_many` related-resource and relationship-linkage endpoints use the related
 reader's pagination settings too, so `GET /courses/:id/grades` and
 `GET /courses/:id/relationships/grades` do not preload an unbounded child
-collection. When a client passes `page[total]=true`, Hawk Reader pages calculate
+collection. Relationship endpoints support numbered pagination only; they
+return `400` for `page[after]`. Use `page[number]` and `page[size]` to advance
+through a relationship collection.
+
+When a client passes `page[total]=true`, Hawk Reader pages calculate
 the authorized, unpaginated distinct-root total with a window count in the same
 SQL query and include `meta.page.total_count`. An empty non-first page has no row
 to carry the window result and falls back to the separate count query.

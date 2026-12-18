@@ -22,6 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reader cursors preserve nullable sort values and explicit NULL ordering,
+  including ties between NULL values, so following a cursor does not skip rows.
+- JSON:API returns a sanitized `400` for invalid typed filter operands,
+  including UUID, boolean, and custom date filters, instead of allowing Ecto
+  query cast errors to escape as server errors.
+- Relationship-linkage and related-resource endpoints reject `page[after]`
+  with `400` and direct clients to `page[number]`, instead of silently ignoring
+  the cursor.
+- Member GETs honor `include` for both UUIDs and short IDs, applying related
+  reader policies, nested includes, visibility rules, and sparse fieldsets.
+- Collection GETs and to-one related-resource endpoints load relationships
+  omitted from the parent's sparse fieldset when they are included or
+  requested, instead of silently returning no related resource.
 - Reader `:schema` and writer `:model` options continue to accept module
   attributes and expressions. Export dependency tracking now uses the evaluated
   module, avoiding compilation errors for these declarations.
