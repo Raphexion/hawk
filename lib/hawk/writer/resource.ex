@@ -99,11 +99,11 @@ defmodule Hawk.Writer.Resource do
 
   @doc false
   defmacro __using__(opts) do
-    model = Keyword.fetch!(opts, :model)
-    repo = Keyword.fetch!(opts, :repo)
-    policy = Keyword.fetch!(opts, :policy)
-    pubsub = Keyword.get(opts, :pubsub)
-    topics = Keyword.get(opts, :topics)
+    model = opts |> Keyword.fetch!(:model) |> Hawk.RuntimeAlias.expand(__CALLER__)
+    repo = opts |> Keyword.fetch!(:repo) |> Hawk.RuntimeAlias.expand(__CALLER__)
+    policy = opts |> Keyword.fetch!(:policy) |> Hawk.RuntimeAlias.expand(__CALLER__)
+    pubsub = opts |> Keyword.get(:pubsub) |> Hawk.RuntimeAlias.expand(__CALLER__)
+    topics = opts |> Keyword.get(:topics) |> Hawk.RuntimeAlias.expand(__CALLER__)
 
     quote do
       import Hawk.Writer.Resource, only: [constraint: 2, create: 1, delete: 1, soft_delete: 1, update: 1]
@@ -228,6 +228,10 @@ defmodule Hawk.Writer.Resource do
     validate_soft_delete!(model, delete_mode)
 
     quote do
+      # @hawk_writer_model has evaluated any attribute or expression supplied
+      # by the caller; track the resolved model's exports and struct.
+      unquote(Hawk.RuntimeAlias.require_if_available(model))
+
       @doc false
       def __hawk_writer_opts__, do: unquote(writer_opts)
 

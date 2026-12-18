@@ -26,7 +26,7 @@ defmodule Hawk.LiveView do
   """
   defmacro __using__(opts) do
     env = __CALLER__
-    resource = Keyword.fetch!(opts, :resource) |> Macro.expand(env)
+    resource = Keyword.fetch!(opts, :resource) |> Hawk.RuntimeAlias.expand(env)
     validate_live_view_enabled!(resource)
     as = Keyword.get(opts, :as)
     plural_as = Keyword.get(opts, :plural_as)
@@ -34,6 +34,9 @@ defmodule Hawk.LiveView do
     label_resolver = opts |> Keyword.get(:label_resolver) |> expand_optional_module(env)
 
     quote do
+      # validate_live_view_enabled!/1 read the facade: depend on its exports.
+      unquote(Hawk.RuntimeAlias.require_if_available(resource))
+
       def assign_index(socket, authority, opts \\ []) do
         LiveView.assign_index(
           socket,
@@ -74,7 +77,7 @@ defmodule Hawk.LiveView do
   end
 
   defp expand_optional_module(nil, _env), do: nil
-  defp expand_optional_module(module, env), do: Macro.expand(module, env)
+  defp expand_optional_module(module, env), do: Hawk.RuntimeAlias.expand(module, env)
 
   defp quote_form_helpers(resource, as, events?) do
     quote do

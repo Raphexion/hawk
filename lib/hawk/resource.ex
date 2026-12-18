@@ -154,7 +154,7 @@ defmodule Hawk.Resource do
     end
 
     modules = %{
-      model: Macro.expand(model, env),
+      model: Hawk.RuntimeAlias.expand(model, env),
       reader: resolve_module(caller, opts, :reader, Reader, env, required?: true),
       policy: Module.concat(caller, Policy),
       writer: Module.concat(caller, Writer),
@@ -171,6 +171,9 @@ defmodule Hawk.Resource do
     Validation.validate!(modules, :compile)
 
     quote do
+      # The facade validates its model while compiling: depend on the model's
+      # exports and struct, not on everything the model references.
+      unquote(Hawk.RuntimeAlias.require_if_available(modules.model))
       unquote(quote_introspection(modules, runtime_modules))
       unquote(quote_reader_delegates(modules.reader))
       unquote(quote_json_api_delegates(modules))
@@ -185,7 +188,7 @@ defmodule Hawk.Resource do
         false
 
       {:ok, module} ->
-        Macro.expand(module, env)
+        Hawk.RuntimeAlias.expand(module, env)
 
       :error ->
         module = Module.concat(caller, suffix)
@@ -201,7 +204,7 @@ defmodule Hawk.Resource do
   defp runtime_module(caller, opts, key, suffix, env) do
     case Keyword.fetch(opts, key) do
       {:ok, false} -> false
-      {:ok, module} -> Macro.expand(module, env)
+      {:ok, module} -> Hawk.RuntimeAlias.expand(module, env)
       :error -> Module.concat(caller, suffix)
     end
   end

@@ -33,14 +33,19 @@ defmodule Hawk.JsonApi.Controller do
   """
   defmacro __using__(opts) do
     env = __CALLER__
-    resource = Keyword.fetch!(opts, :resource) |> Macro.expand(env)
+    resource = Keyword.fetch!(opts, :resource) |> Hawk.RuntimeAlias.expand(env)
     require_facade!(resource)
-    model = resource.__hawk_resource__(:model)
     validate_json_api_enabled!(resource)
     public? = Keyword.get(opts, :public, false)
-    reader = resource.__hawk_resource__(:reader)
+
+    # Ask the facade for its model and reader when a request arrives, rather
+    # than baking them in: the controller then needs only the facade's exports
+    # (the `require` below) and does not recompile with every model it reaches.
+    model = quote do: unquote(resource).__hawk_resource__(:model)
+    reader = quote do: unquote(resource).__hawk_resource__(:reader)
 
     quote do
+      require unquote(resource)
       use Phoenix.Controller, formats: []
 
       def index(conn, params) do

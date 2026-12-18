@@ -115,9 +115,13 @@ defmodule Hawk.Reader.Resource do
   defmacro __using__(opts) do
     validate_options!(opts)
 
-    repo = Keyword.fetch!(opts, :repo)
-    schema = Keyword.fetch!(opts, :schema)
-    policy = Keyword.get(opts, :policy) || convention_policy(__CALLER__.module)
+    repo = opts |> Keyword.fetch!(:repo) |> Hawk.RuntimeAlias.expand(__CALLER__)
+    schema = opts |> Keyword.fetch!(:schema) |> Hawk.RuntimeAlias.expand(__CALLER__)
+
+    policy =
+      Hawk.RuntimeAlias.expand(Keyword.get(opts, :policy), __CALLER__) ||
+        convention_policy(__CALLER__.module)
+
     forced_filter = Keyword.get(opts, :forced_filter, :all)
     default_sort = Keyword.get(opts, :default_sort, asc: :id)
     max_page_size = Keyword.get(opts, :max_page_size, 100)
@@ -534,7 +538,9 @@ defmodule Hawk.Reader.Resource do
 
     source_query? = not is_nil(Module.get_attribute(env.module, :hawk_reader_source_query))
 
-    quote_reader(declarations, schema, source_query?)
+    # Resolve attributes and expressions through @hawk_reader_schema before
+    # tracking the schema's exports, without adding a compile-time dependency.
+    [Hawk.RuntimeAlias.require_if_available(schema) | quote_reader(declarations, schema, source_query?)]
   end
 
   defp convention_policy(reader_module) do

@@ -240,15 +240,15 @@ defmodule Hawk.Model do
     |> Convention.resource_module()
   end
 
-  defp expand_resource(resource, _schema, caller), do: Macro.expand(resource, caller)
+  defp expand_resource(resource, _schema, caller), do: Hawk.RuntimeAlias.expand(resource, caller)
 
   defp resolve_schema_module({:__aliases__, _meta, parts}, _caller), do: Module.concat(parts)
-  defp resolve_schema_module(module, caller), do: Macro.expand(module, caller)
+  defp resolve_schema_module(module, caller), do: Hawk.RuntimeAlias.expand(module, caller)
 
   defp convention_resource(module), do: Convention.resource_module(module)
 
   defp put_module_metadata(metadata, field, kind, name, module, caller) do
-    module = Macro.expand(module, caller)
+    module = Hawk.RuntimeAlias.expand(module, caller)
     validate_module!(kind, name, field, module)
     Map.update!(metadata, field, &[{name, module} | &1])
   end

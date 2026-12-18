@@ -25,7 +25,7 @@ defmodule Hawk.LiveView.Page do
       opts
       |> Keyword.fetch!(:resources)
       |> Enum.map(fn {key, resource_opts} ->
-        {key, Keyword.update!(resource_opts, :resource, &Macro.expand(&1, __CALLER__))}
+        {key, Keyword.update!(resource_opts, :resource, &Hawk.RuntimeAlias.expand(&1, __CALLER__))}
       end)
 
     sections = opts |> Keyword.get(:sections, []) |> normalize_sections()

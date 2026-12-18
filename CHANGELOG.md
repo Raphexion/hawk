@@ -22,6 +22,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reader `:schema` and writer `:model` options continue to accept module
+  attributes and expressions. Export dependency tracking now uses the evaluated
+  module, avoiding compilation errors for these declarations.
+- Hawk's macros no longer make every module they name a compile-time
+  dependency. `belongs_to ..., resource:` (and `:policy`/`:reader`),
+  `use Hawk.Resource`, `Hawk.Reader.Resource`, `Hawk.Writer.Resource`,
+  `Hawk.JsonApi.Controller`, `Hawk.LiveView` and `Hawk.LiveView.Page` now
+  reference those modules at runtime. Where a macro reads a module while
+  compiling (to validate a schema or a facade), it `require`s it, an export
+  dependency that is not transitive. Because models point at each other's
+  resources, editing one resource used to recompile every resource, reader,
+  writer and controller in an app; in one app a single edit dropped from 82
+  recompiled files to 10. JSON:API controllers now ask the facade for its model
+  and reader per request instead of compiling them in.
 - A custom filter handler with no clause for the requested operator or value
   now answers `400` naming the filter and operator, instead of crashing with a
   `500`, including handlers returned as local or remote function captures.
