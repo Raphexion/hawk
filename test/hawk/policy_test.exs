@@ -73,7 +73,8 @@ defmodule Hawk.PolicyTest do
                {:teacher, {:scoped, [:school_id, :teacher_id], %{}}},
                {:student, {:scoped, [:school_id, :student_id], %{active: true}}}
              ],
-             write: :available
+             write: :available,
+             write_roles: [principal: :unscoped, teacher: :unscoped]
            }
   end
 

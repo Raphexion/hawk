@@ -147,7 +147,9 @@ defmodule MyApp.Courses.Policy do
     role(:teacher, scopes: [:school_id, :teacher_id])
   end
 
-  write(roles: [:school_admin])
+  write do
+    role(:school_admin, scopes: [:school_id])
+  end
 end
 ```
 
@@ -162,10 +164,51 @@ Grant each role the view it should work with.
 `config :hawk, :read_all, [...]`. See
 [choosing an access strategy](authentication.md#choosing-an-access-strategy).
 
-Policies expose their read declarations for
-contract validation, so `ResourceContract` can catch scoped policy filters that
-are not declared by the reader. For simple ownership-based writes, pass
-`owned_by:` to require model/changeset fields to match authority scopes:
+Policies expose their declarations for contract validation, so
+`ResourceContract` can catch scoped policy filters that are not declared by the
+reader.
+
+### Write scopes
+
+`write do` takes the same `role/2` entries as `read do`, and scopes name the same
+reader filters. A rule that reaches its owner through another table works for
+writes too: if `:teacher_id` is a custom filter on `Grades.Reader` that joins the
+course, this lets teachers grade only in courses they teach:
+
+```elixir
+write do
+  role(:principal, :all)
+  role(:school_admin, scopes: [:school_id])
+  role(:teacher, scopes: [:school_id, :teacher_id])
+end
+```
+
+The row must be in scope both as it is stored and as the write would leave it. A
+teacher can neither edit a colleague's grade, nor take it over, nor move their
+own grade to a colleague's course. A create checks the new row; a delete checks
+the stored one.
+
+Reads and writes are declared separately because people can often read more than
+they may change. Declare the scopes for both.
+
+Things to know:
+
+- Hawk asks the database before writing, with one query for each check, so form
+  validation and dry-runs agree with a commit. Roles with `:all` cost no query.
+- A new row is not in its table yet. A filter that finds the row through its own
+  table or its children cannot match on create, so it denies the create.
+- The check covers the row, not the records it points at. Use
+  [`authorize_relationships`](#authorizing-writer-relationships) for those.
+- The check does not lock related rows. Keep database constraints for guarantees
+  that must hold under concurrent writes.
+- `write(roles: [...])` lets each role write every row. `mix hawk.validate`
+  rejects it for a role whose reads are scoped. If that is intended, say so with
+  `role(:name, :all)` in a block.
+- Narrow lifecycle operations before the block:
+  `write restore_roles: [:principal], hard_delete_roles: [:principal] do`.
+
+For simple ownership-based writes, `owned_by:` requires model/changeset fields to
+match authority scopes, without a query:
 
 ```elixir
 write(roles: [:teacher], owned_by: [teacher_id: :teacher_id])

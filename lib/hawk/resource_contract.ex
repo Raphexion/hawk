@@ -28,6 +28,7 @@ defmodule Hawk.ResourceContract do
     validate_reader_filters!(reader, model)
     validate_reader_coordinate_filters!(reader, model)
     validate_policy_filters!(policy, reader)
+    validate_write_scopes!(policy)
     validate_reader_source!(reader, policy, model)
 
     :ok
@@ -231,10 +232,27 @@ defmodule Hawk.ResourceContract do
       |> MapSet.new()
       |> MapSet.union(reader_filter_handler_keys(reader))
 
-    policy
-    |> policy_read_filters()
-    |> Enum.reject(&MapSet.member?(declared_reader_filters, &1))
-    |> raise_if_any!("policy read filters must be declared reader filters")
+    for {key, label} <- [read: "read", write_roles: "write"] do
+      policy
+      |> policy_filters(key)
+      |> Enum.reject(&MapSet.member?(declared_reader_filters, &1))
+      |> raise_if_any!("policy #{label} filters must be declared reader filters")
+    end
+  end
+
+  # A role that reads only some rows but writes any row is almost always a
+  # missing scope. `role(name, :all)` in a write block states that it is not.
+  defp validate_write_scopes!(policy) do
+    metadata = policy_metadata(policy)
+    scoped_readers = for {role, {:scoped, _scopes, _filter}} <- metadata.read, do: role
+
+    unscoped = for {role, :unscoped} <- metadata.write_roles, role in scoped_readers, do: role
+
+    raise_if_any!(
+      unscoped,
+      "write(roles: ...) lets roles with scoped reads write any row; declare their scopes in a " <>
+        "`write do ... end` block, or `role(name, :all)` if that is intended"
+    )
   end
 
   defp validate_reader_source!(reader, policy, model) do
@@ -287,22 +305,25 @@ defmodule Hawk.ResourceContract do
     end
   end
 
-  defp policy_read_filters(policy) do
-    if Code.ensure_loaded?(policy) and function_exported?(policy, :__hawk_policy__, 0) do
-      policy.__hawk_policy__()
-      |> Map.fetch!(:read)
-      |> Enum.flat_map(&policy_role_filter_keys/1)
-      |> Enum.uniq()
-    else
-      []
-    end
+  defp policy_filters(policy, key) do
+    policy
+    |> policy_metadata()
+    |> Map.fetch!(key)
+    |> Enum.flat_map(&policy_role_filter_keys/1)
+    |> Enum.uniq()
   end
 
-  defp policy_role_filter_keys({_role, :all}), do: []
+  defp policy_metadata(policy) do
+    if Code.ensure_loaded?(policy) and function_exported?(policy, :__hawk_policy__, 0),
+      do: Map.merge(%{read: [], write_roles: []}, policy.__hawk_policy__()),
+      else: %{read: [], write_roles: []}
+  end
 
   defp policy_role_filter_keys({_role, {:scoped, scopes, filter}}) do
     Enum.map(scopes, &policy_scope_filter_key/1) ++ Map.keys(filter)
   end
+
+  defp policy_role_filter_keys({_role, _unscoped_or_owned}), do: []
 
   defp policy_scope_filter_key({filter_key, _scope_key}), do: filter_key
   defp policy_scope_filter_key(scope_key) when is_atom(scope_key), do: scope_key

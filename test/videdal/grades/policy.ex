@@ -6,7 +6,8 @@ defmodule Videdal.Grades.Policy do
 
   Grades intentionally pressure-test Hawk read policy because visibility crosses
   several relationship paths: teachers through courses, students directly, and
-  parents through the parent/student link table.
+  parents through the parent/student link table. Writes use the same filters, so
+  a teacher can only grade in courses they teach.
   """
 
   read do
@@ -18,5 +19,9 @@ defmodule Videdal.Grades.Policy do
     role(:parent, scopes: [:school_id, :parent_id])
   end
 
-  write(roles: [:principal, :school_admin, :teacher])
+  write do
+    role(:principal, :all)
+    role(:school_admin, scopes: [:school_id])
+    role(:teacher, scopes: [:school_id, :teacher_id])
+  end
 end

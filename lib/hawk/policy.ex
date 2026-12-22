@@ -7,9 +7,8 @@ defmodule Hawk.Policy do
   resource readers own the query joins and custom filters needed to *compile*
   a read policy into an actual Ecto filter.
 
-  Read and write are deliberately separate: read access is per-role and can be
-  scoped to columns the authority carries; write access is a flat allow-list of
-  roles plus optional ownership checks.
+  Read and write are declared separately, because people can often read more
+  than they may change. Both use the same roles, scopes and reader filters.
 
   ## Read policy
 
@@ -43,12 +42,38 @@ defmodule Hawk.Policy do
 
   ## Write policy
 
-  `write/1` declares who can create/update/delete:
+  `write/1` declares who can create/update/delete, and which rows:
 
-      write(roles: [:school_admin])
+      write do
+        role(:principal, :all)
+        role(:school_admin, scopes: [:school_id])
+        role(:teacher, scopes: [:school_id, :teacher_id])
+      end
+
+  `role/2` takes the same options as in the read policy, and scopes name the same
+  reader filters, including custom filters that join other tables. The row must
+  be in scope both as it is stored and as the write would leave it: a caller can
+  neither change a row outside their scope nor move a row in or out of it. A
+  create checks only the new row.
+
+  Hawk asks the database before writing, with one query, so form validation and
+  dry-runs give the same answer as a commit. The new row is not in its table yet:
+  a filter that looks the row up in its own table, or through its children,
+  cannot match on create and denies it. The check does not lock related rows;
+  keep database constraints for guarantees under concurrency.
+
+  The filters come from the sibling `Reader`. Pass
+  `use Hawk.Policy, reader: MyReader` when it lives elsewhere.
+
+  When every listed role may write every row, use the flat form:
+
+      write(roles: [:admin])
+
+  `mix hawk.validate` rejects the flat form for a role whose reads are scoped.
+  Write `role(:name, :all)` in a block if that is really intended.
 
   For simple ownership-based writes, require model/changeset fields to match
-  authority scopes:
+  authority scopes without a query:
 
       write(roles: [:teacher], owned_by: [teacher_id: :teacher_id])
 
@@ -61,7 +86,9 @@ defmodule Hawk.Policy do
 
   Soft-delete writers also use `restore?/1` and `hard_delete?/1`. Their roles
   default to `:roles` and can be narrowed independently with `:restore_roles`
-  and `:hard_delete_roles`.
+  and `:hard_delete_roles`, also before a block:
+  `write restore_roles: [:admin] do ... end`. A role's scope applies to every
+  operation it may perform.
 
   ## Generated functions
 
@@ -69,8 +96,9 @@ defmodule Hawk.Policy do
       filter map.
     * `create?/1`, `update?/1`, `delete?/1`, `restore?/1`, and
       `hard_delete?/1` — take an `Hawk.MutationContext` and return a boolean.
-    * `__hawk_policy__/0` — the read-role declarations and write capability
-      (`:never` or `:available`), used by route generation and contract validation.
+    * `__hawk_policy__/0` — the read-role and write-role declarations and the
+      write capability (`:never` or `:available`), used by route generation and
+      contract validation.
 
   ## See also
 
@@ -79,11 +107,17 @@ defmodule Hawk.Policy do
     * `Hawk.MutationContext` — carries the changeset + authority for write checks.
   """
 
-  defmacro __using__(_opts) do
-    quote do
-      import Hawk.Policy, only: [read: 1, role: 2, write: 1]
+  defmacro __using__(opts) do
+    default_reader = __CALLER__.module |> Module.split() |> Enum.drop(-1) |> Kernel.++(["Reader"]) |> Module.concat()
+    reader = opts |> Keyword.get(:reader, default_reader) |> Hawk.RuntimeAlias.expand(__CALLER__)
 
+    quote do
+      import Hawk.Policy, only: [read: 1, role: 2, write: 1, write: 2]
+
+      @hawk_policy_reader unquote(reader)
+      @hawk_policy_role_kind :hawk_policy_read_roles
       Module.register_attribute(__MODULE__, :hawk_policy_read_roles, accumulate: true)
+      Module.register_attribute(__MODULE__, :hawk_policy_write_roles, accumulate: true)
       Module.register_attribute(__MODULE__, :hawk_policy_write_declaration, persist: false)
       @before_compile Hawk.Policy
     end
@@ -116,17 +150,18 @@ defmodule Hawk.Policy do
   end
 
   @doc """
-  Declares read access for a role, either `:all` or scoped to authority fields.
+  Declares a role's access, either `:all` or scoped to authority fields. Used
+  inside `read` and `write` blocks.
 
   ## Options
 
     * `:scopes` — a list of scope keys (atoms) or `{filter_column, scope_key}`
       pairs. Each must have a matching reader `filter/1`.
-    * `:filter` — a static map merged into the compiled read filter.
+    * `:filter` — a static map merged into the compiled filter.
   """
   defmacro role(role, :all) when is_atom(role) do
     quote do
-      @hawk_policy_read_roles {unquote(role), :all}
+      Module.put_attribute(__MODULE__, @hawk_policy_role_kind, {unquote(role), :all})
     end
   end
 
@@ -135,18 +170,25 @@ defmodule Hawk.Policy do
     filter = opts |> Keyword.get(:filter, %{}) |> literal_option!(__CALLER__)
 
     quote do
-      @hawk_policy_read_roles {unquote(role), {:scoped, unquote(scopes), unquote(Macro.escape(filter))}}
+      Module.put_attribute(
+        __MODULE__,
+        @hawk_policy_role_kind,
+        {unquote(role), {:scoped, unquote(scopes), unquote(Macro.escape(filter))}}
+      )
     end
   end
 
   @doc """
-  Disables all mutation for this resource.
+  Declares the write policy: `write(:never)`, a flat `write(roles: [...])`, or a
+  `do` block of `role/2` entries. See the module docs.
   """
   defmacro write(:never) do
     quote do
       Module.put_attribute(__MODULE__, :hawk_policy_write_declaration, :never)
     end
   end
+
+  defmacro write(do: block), do: quote_write_block([], block)
 
   defmacro write(opts) when is_list(opts) do
     roles = Keyword.fetch!(opts, :roles)
@@ -162,6 +204,45 @@ defmodule Hawk.Policy do
       )
     end
   end
+
+  @doc """
+  Declares scoped write rules with `:restore_roles` or `:hard_delete_roles`
+  narrowing those operations.
+  """
+  defmacro write(opts, do: block) when is_list(opts), do: quote_write_block(opts, block)
+
+  defp quote_write_block(opts, block) do
+    case Keyword.keys(opts) -- [:restore_roles, :hard_delete_roles] do
+      [] -> :ok
+      unknown -> raise ArgumentError, "unknown write policy options #{inspect(unknown)}; declare roles in the block"
+    end
+
+    quote do
+      @hawk_policy_role_kind :hawk_policy_write_roles
+      unquote(block)
+      @hawk_policy_role_kind :hawk_policy_read_roles
+
+      Module.put_attribute(
+        __MODULE__,
+        :hawk_policy_write_declaration,
+        {:scoped, unquote(opts[:restore_roles]), unquote(opts[:hard_delete_roles])}
+      )
+    end
+  end
+
+  @doc false
+  def scoped_write_allowed?(%Hawk.MutationContext{authority: authority} = context, reader, write_roles, allowed_roles) do
+    cond do
+      Hawk.Authority.system?(authority) -> true
+      Hawk.Authority.readonly?(authority) -> false
+      is_list(allowed_roles) and authority.role not in allowed_roles -> false
+      true -> in_write_scope?(context, reader, read_filter(authority, write_roles))
+    end
+  end
+
+  defp in_write_scope?(_context, _reader, :all), do: true
+  defp in_write_scope?(_context, _reader, :none), do: false
+  defp in_write_scope?(context, reader, filter), do: Hawk.Policy.WriteScope.allowed?(context, reader, filter)
 
   @doc false
   def write_allowed?(%Hawk.MutationContext{} = context, allowed_roles, ownership)
@@ -222,7 +303,9 @@ defmodule Hawk.Policy do
 
     write_declaration = Module.get_attribute(env.module, :hawk_policy_write_declaration)
 
-    write_functions = write_functions(write_declaration)
+    write_roles = env.module |> Module.get_attribute(:hawk_policy_write_roles) |> Enum.reverse()
+    reader = Module.get_attribute(env.module, :hawk_policy_reader)
+    write_functions = write_functions(write_declaration, write_roles, reader)
 
     quote do
       unquote(write_functions)
@@ -232,10 +315,54 @@ defmodule Hawk.Policy do
       end
 
       def __hawk_policy__ do
-        %{read: unquote(Macro.escape(read_roles)), write: __hawk_write_mode__()}
+        %{
+          read: unquote(Macro.escape(read_roles)),
+          write: __hawk_write_mode__(),
+          write_roles: unquote(Macro.escape(write_role_metadata(write_declaration, write_roles)))
+        }
       end
     end
   end
+
+  defp write_role_metadata({:scoped, _restore_roles, _hard_delete_roles}, write_roles), do: write_roles
+
+  defp write_role_metadata({:available, roles, restore_roles, hard_delete_roles, owned_by}, _write_roles) do
+    access = if owned_by == [], do: :unscoped, else: {:owned_by, owned_by}
+    (roles ++ restore_roles ++ hard_delete_roles) |> Enum.uniq() |> Enum.map(&{&1, access})
+  end
+
+  defp write_role_metadata(_never_or_handwritten, _write_roles), do: []
+
+  defp write_functions({:scoped, restore_roles, hard_delete_roles}, write_roles, reader) do
+    operations = [
+      create?: nil,
+      update?: nil,
+      delete?: nil,
+      restore?: restore_roles,
+      hard_delete?: hard_delete_roles
+    ]
+
+    predicates =
+      for {predicate, allowed_roles} <- operations do
+        quote do
+          def unquote(predicate)(%Hawk.MutationContext{} = context) do
+            Hawk.Policy.scoped_write_allowed?(
+              context,
+              unquote(reader),
+              unquote(Macro.escape(write_roles)),
+              unquote(allowed_roles)
+            )
+          end
+        end
+      end
+
+    quote do
+      defp __hawk_write_mode__, do: :available
+      unquote_splicing(predicates)
+    end
+  end
+
+  defp write_functions(declaration, _write_roles, _reader), do: write_functions(declaration)
 
   defp write_functions(nil) do
     quote do

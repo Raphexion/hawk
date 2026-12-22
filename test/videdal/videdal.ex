@@ -19,6 +19,9 @@ defmodule Videdal do
     * **`read(:all)`** grants the signed-in roles above, listed once in
       `config :hawk, :read_all` (`config/test.exs`). `:public` is deliberately
       not on that list. `Videdal.CourseRosters.Policy` is the example.
+    * **Writes** are scoped like reads, with `write do` blocks: a school admin
+      changes only their own school, and a teacher grades only in the courses they
+      teach (`Videdal.Grades.Policy`).
     * **`:system`** is used by tests and background work only; no user is ever
       given it.
   """

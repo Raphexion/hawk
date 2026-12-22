@@ -154,8 +154,9 @@ defmodule Hawk.MixProject do
     [
       # Hawk provides reusable Ecto/PostgreSQL infrastructure, but host
       # applications own their concrete Repo modules and database config.
-      {:ecto, ">= 3.5.0 and < 4.0.0"},
-      {:ecto_sql, ">= 3.5.0 and < 4.0.0"},
+      # 3.11 adds values/2, which scoped write policies use.
+      {:ecto, ">= 3.11.0 and < 4.0.0"},
+      {:ecto_sql, ">= 3.11.0 and < 4.0.0"},
       {:postgrex, ">= 0.15.0 and < 1.0.0"},
       # Optional: coordinate filters target PostGIS geography(Point, 4326)
       # columns. Host applications opt in by depending on geo_postgis too.

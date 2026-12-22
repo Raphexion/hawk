@@ -682,6 +682,11 @@ defmodule Hawk.Reader.Resource do
       @spec count(keyword() | map()) :: non_neg_integer()
       def count(opts), do: Hawk.Reader.count(config(), opts)
 
+      @doc false
+      # Applies write-policy scopes only: read policy, lifecycle and resource
+      # scopes describe what is visible, not what may be written.
+      def write_scope_query(query, filter), do: Hawk.Reader.apply_filter(query, config(), filter)
+
       unquote(preload_query)
     end
   end

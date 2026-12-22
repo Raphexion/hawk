@@ -79,7 +79,8 @@ defmodule Hawk.RelationshipAuthorizationTest do
   test "checks both references in one query without persisting", %{attrs: attrs, authority: authority} do
     {changeset, count} = count_queries(fn -> EnrollmentWriter.change_create(attrs, authority) end)
     assert changeset.valid?
-    assert count == 1
+    # One query for the write scope, one for both references.
+    assert count == 2
   end
 
   test "persists authorized references", %{attrs: attrs, authority: authority} do

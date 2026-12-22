@@ -9,14 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
+- `mix hawk.validate` rejects `write(roles: [...])` for a role whose reads are
+  scoped, because that role can write rows it cannot even read. Declare the
+  role's scopes in a `write do ... end` block, or `role(name, :all)` if writing
+  every row is intended.
 - `Hawk.Multi.to_changesets/1`, and so two-phase action validation and dry-runs,
   includes `:delete` steps and denies forbidden deletes. A handwritten writer
   needs `change_delete/2` to be used in a validated delete step;
   `Hawk.Writer.Resource` generates it for `delete(:default)`, delete blocks and
   `soft_delete/1`.
+- Hawk requires Ecto and Ecto SQL 3.11 or later.
 
 ### Added
 
+- Policies accept scoped write rules: `write do role(:teacher, scopes: [...]) end`
+  uses the same reader filters as `read do`, including filters that join other
+  tables. The row must be in scope both as stored and as the write would leave
+  it. Forms and dry-runs give the same answer as a commit. Pass
+  `use Hawk.Policy, reader: MyReader` when the reader is not a sibling.
 - Resource facades expose `change_delete/2`, which reports whether a delete would
   be allowed without performing it.
 
@@ -45,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Writer `cast` reports malformed `:binary_id` values as validation errors.
   Ecto accepts any string for them, so they used to fail in the database query.
+- `Hawk.JsonApiControllerCase` predicts create access from the request it sends
+  instead of an empty record, and inserts samples before predicting update and
+  delete access.
 - A failed step in a two-phase action answers `403`, `422` or a sanitized `500`
   over JSON:API instead of crashing. Validation errors use the same
   `/data/<step>/<field>` pointers as a dry-run. LiveView shows the step's own

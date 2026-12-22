@@ -438,13 +438,9 @@ defmodule Hawk.JsonApiControllerCase do
   end
 
   defp assert_create(config, role_case) do
-    write? = write_allowed?(config, role_case, :create)
-
-    conn =
-      config.controller.create(
-        conn_for(role_case.authority),
-        resolve_params(config.create_params) || mutation_params(config.model, :creatable)
-      )
+    params = resolve_params(config.create_params) || mutation_params(config.model, :creatable)
+    write? = write_allowed?(config, :create, create_context(config.model, params, role_case.authority))
+    conn = config.controller.create(conn_for(role_case.authority), params)
 
     expected_status = if(write?, do: [201, 422], else: [403, 422])
     assert_status(conn, expected_status, role_case, :create)
@@ -452,8 +448,8 @@ defmodule Hawk.JsonApiControllerCase do
 
   defp assert_update(config, role_case) do
     read? = read_allowed?(config, role_case)
-    write? = write_allowed?(config, role_case, :update)
     put_results(config, if(read?, do: [config.sample], else: []))
+    write? = write_allowed?(config, :update, MutationContext.update(config.sample, %{}, role_case.authority))
 
     params =
       config.update_params || config.create_params ||
@@ -481,8 +477,8 @@ defmodule Hawk.JsonApiControllerCase do
 
   defp assert_delete(config, role_case) do
     read? = read_allowed?(config, role_case)
-    write? = write_allowed?(config, role_case, :delete)
     put_results(config, if(read?, do: [config.sample], else: []))
+    write? = write_allowed?(config, :delete, MutationContext.delete(config.sample, role_case.authority))
 
     conn =
       config.controller.delete(conn_for(role_case.authority), %{"id" => model_id(config.sample)})
@@ -653,9 +649,8 @@ defmodule Hawk.JsonApiControllerCase do
     reader.read_filter(role_case.authority) != :none
   end
 
-  defp write_allowed?(config, role_case, action) do
+  defp write_allowed?(config, action, context) do
     policy = config.resource.__hawk_resource__(:policy)
-    context = mutation_context(action, config.sample, role_case.authority)
 
     if function_exported?(policy, predicate(action), 1) do
       apply(policy, predicate(action), [context]) in [true, :ok]
@@ -664,13 +659,16 @@ defmodule Hawk.JsonApiControllerCase do
     end
   end
 
-  defp mutation_context(:create, sample, authority),
-    do: MutationContext.create(struct(sample.__struct__), %{}, authority)
+  # Scoped write rules depend on the row being created, so ask about the row the
+  # request describes rather than an empty one.
+  defp create_context(model, params, authority) do
+    attrs = Hawk.JsonApi.Request.attributes(params, model, :creatable)
 
-  defp mutation_context(:update, sample, authority),
-    do: MutationContext.update(sample, %{}, authority)
-
-  defp mutation_context(:delete, sample, authority), do: MutationContext.delete(sample, authority)
+    model
+    |> struct()
+    |> MutationContext.create(attrs, authority)
+    |> Hawk.Writer.cast(Map.keys(attrs))
+  end
 
   defp predicate(:create), do: :create?
   defp predicate(:update), do: :update?

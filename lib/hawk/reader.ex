@@ -222,8 +222,11 @@ defmodule Hawk.Reader do
   @spec apply_authorized_filter(Ecto.Query.t(), config(), term(), Filter.t(), atom() | [atom()]) ::
           Ecto.Query.t()
   def apply_authorized_filter(query, config, authority, caller_filter \\ :all, sort_key \\ :id) do
-    filter = authorized_filter(config, authority, caller_filter)
+    apply_filter(query, config, authorized_filter(config, authority, caller_filter), sort_key)
+  end
 
+  @doc false
+  def apply_filter(query, config, filter, sort_key \\ []) do
     Filter.validate_keys!(filter, config.filter_keys)
 
     rules = Map.get(config, :join_plan, [])

@@ -27,6 +27,26 @@ defmodule Videdal.Grades.WriterTest do
     assert grade.school_id == school.id
   end
 
+  test "teachers cannot grade another teacher's course or move grades out of reach" do
+    school = insert(:school)
+    teacher = insert(:teacher, school_id: school.id)
+    student = insert(:student, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: teacher.id)
+    grade = insert(:grade, school_id: school.id, student_id: student.id, course_id: course.id)
+    foreign = insert(:course)
+
+    authority =
+      Authority.new(:teacher, teacher.id, scopes: %{school_id: school.id, teacher_id: teacher.id})
+
+    attrs = %{score: 12, school_id: foreign.school_id, student_id: student.id, course_id: foreign.id}
+
+    assert {:not_authorized, _context} = Grades.create(attrs, authority)
+    assert {:not_authorized, _context} = Grades.update(grade, %{school_id: foreign.school_id}, authority)
+    assert {:not_authorized, _context} = Grades.update(grade, %{course_id: foreign.id}, authority)
+    assert {:not_authorized, _context} = Grades.delete(insert(:grade), authority)
+    refute Grades.change_create(attrs, authority).valid?
+  end
+
   test "malformed identifiers are validation errors" do
     assert {:invalid, context} = Grades.create(%{score: 1, course_id: "bad"}, Authority.system())
     assert {"is invalid", _opts} = context.changeset.errors[:course_id]

@@ -98,7 +98,8 @@ defmodule Hawk.DeleteRelationshipAuthorizationTest do
     {result, queries} = capture_queries(fn -> EnrollmentWriter.delete(enrollment, authority) end)
     assert {:ok, deleted} = result
     assert deleted.id == enrollment.id
-    assert [authorization, "begin", deletion, "commit"] = queries
+    assert [write_scope, authorization, "begin", deletion, "commit"] = queries
+    assert write_scope =~ ~s(FROM "enrollments")
     assert authorization =~ "SELECT TRUE"
     assert String.downcase(authorization) =~ "exists"
     assert deletion =~ "DELETE FROM"
@@ -114,7 +115,8 @@ defmodule Hawk.DeleteRelationshipAuthorizationTest do
     {result, count} = count_queries(fn -> EnrollmentWriter.delete(enrollment, authority) end)
     assert {:not_authorized, context} = result
     refute context.changeset.valid?
-    assert count == 1
+    # The write scope passes on the enrollment itself; the relationship is denied.
+    assert count == 2
     assert Repo.get(Videdal.Enrollment, enrollment.id)
   end
 
@@ -143,12 +145,15 @@ defmodule Hawk.DeleteRelationshipAuthorizationTest do
     assert Repo.get(Videdal.Enrollment, enrollment.id)
   end
 
-  test "malformed relationship identifiers fail before querying", %{enrollment: enrollment, authority: authority} do
+  test "malformed relationship identifiers fail before the relationship query", %{
+    enrollment: enrollment,
+    authority: authority
+  } do
     {result, count} =
       count_queries(fn -> EnrollmentWriter.delete(%{enrollment | student_id: "invalid"}, authority) end)
 
     assert {:invalid, _} = result
-    assert count == 0
+    assert count == 1
   end
 
   test "soft delete authorizes relationships and retains lifecycle metadata", %{authority: authority} do
@@ -157,7 +162,7 @@ defmodule Hawk.DeleteRelationshipAuthorizationTest do
     assert {:ok, deleted} = result
     refute is_nil(deleted.deleted_at)
     refute is_nil(Repo.get!(Videdal.Student, student.id).deleted_at)
-    assert count == 4
+    assert count == 5
     assert StudentWriter.__hawk_soft_delete__() == {:soft, :deleted_at}
   end
 
@@ -181,11 +186,14 @@ defmodule Hawk.DeleteRelationshipAuthorizationTest do
   end
 
   test "restore retains its separate policy without running the delete block", %{authority: authority} do
-    student = insert(:student, deleted_at: DateTime.utc_now(:second))
+    student = insert(:student, school_id: authority.scopes.school_id, deleted_at: DateTime.utc_now(:second))
     {result, queries} = capture_queries(fn -> StudentWriter.restore(student, authority) end)
     assert {:ok, restored} = result
     assert restored.deleted_at == nil
-    refute Enum.any?(queries, &String.starts_with?(&1, "SELECT TRUE"))
+    refute Enum.any?(queries, &String.contains?(&1, ~s("schools")))
+
+    foreign = insert(:student, deleted_at: DateTime.utc_now(:second))
+    assert {:not_authorized, _} = StudentWriter.restore(foreign, authority)
   end
 
   test "soft and hard deletion skip relationship queries for denied actors", %{student: student, authority: authority} do
@@ -221,7 +229,7 @@ defmodule Hawk.DeleteRelationshipAuthorizationTest do
     student = insert(:student, school_id: authority.scopes.school_id, deleted_at: DateTime.utc_now(:second))
     {result, count} = count_queries(fn -> StudentWriter.hard_delete(student, authority) end)
     assert {:ok, _} = result
-    assert count == 4
+    assert count == 5
     refute Repo.get(Videdal.Student, student.id)
   end
 end

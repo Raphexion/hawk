@@ -20,5 +20,8 @@ defmodule Videdal.Courses.Policy do
     role(:parent, scopes: [:school_id])
   end
 
-  write(roles: [:principal, :school_admin])
+  write do
+    role(:principal, :all)
+    role(:school_admin, scopes: [:school_id])
+  end
 end
