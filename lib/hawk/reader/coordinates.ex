@@ -40,7 +40,7 @@ defmodule Hawk.Reader.Coordinates do
   end
 
   def filter_dynamic(field, {operator, _value}, _opts) when is_atom(operator) do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "filter operator #{inspect(operator)} is not supported for coordinate field #{inspect(field)}"
   end
 
@@ -50,7 +50,7 @@ defmodule Hawk.Reader.Coordinates do
         key = parameter_key!(key)
 
         if Map.has_key?(acc, key) do
-          raise ArgumentError, "duplicate near parameter #{inspect(key)}"
+          raise Hawk.InputError, "duplicate near parameter #{inspect(key)}"
         end
 
         Map.put(acc, key, value)
@@ -61,7 +61,7 @@ defmodule Hawk.Reader.Coordinates do
     if missing == [] do
       normalized
     else
-      raise ArgumentError, "coordinate near filter requires lat, lng, and radius_meters"
+      raise Hawk.InputError, "coordinate near filter requires lat, lng, and radius_meters"
     end
   end
 
@@ -69,12 +69,12 @@ defmodule Hawk.Reader.Coordinates do
 
   defp parameter_key!(key) when is_binary(key) do
     case Enum.find(@parameter_keys, &(Atom.to_string(&1) == key)) do
-      nil -> raise ArgumentError, "unknown near parameter #{inspect(key)}"
+      nil -> raise Hawk.InputError, "unknown near parameter #{inspect(key)}"
       known -> known
     end
   end
 
-  defp parameter_key!(key), do: raise(ArgumentError, "unknown near parameter #{inspect(key)}")
+  defp parameter_key!(key), do: raise(Hawk.InputError, "unknown near parameter #{inspect(key)}")
 
   defp number!(value, _name) when is_integer(value), do: value
   defp number!(value, _name) when is_float(value), do: value
@@ -82,25 +82,25 @@ defmodule Hawk.Reader.Coordinates do
   defp number!(value, name) when is_binary(value) do
     case Float.parse(value) do
       {number, ""} -> number
-      _invalid -> raise ArgumentError, "coordinate near #{name} must be a number"
+      _invalid -> raise Hawk.InputError, "coordinate near #{name} must be a number"
     end
   end
 
-  defp number!(_value, name), do: raise(ArgumentError, "coordinate near #{name} must be a number")
+  defp number!(_value, name), do: raise(Hawk.InputError, "coordinate near #{name} must be a number")
 
   defp validate_range!(value, _name, minimum, maximum) when value >= minimum and value <= maximum,
     do: :ok
 
   defp validate_range!(_value, name, minimum, maximum) do
-    raise ArgumentError, "coordinate near #{name} must be between #{minimum} and #{maximum}"
+    raise Hawk.InputError, "coordinate near #{name} must be between #{minimum} and #{maximum}"
   end
 
   defp validate_radius!(radius_meters, _maximum) when radius_meters <= 0 do
-    raise ArgumentError, "coordinate near radius_meters must be greater than 0"
+    raise Hawk.InputError, "coordinate near radius_meters must be greater than 0"
   end
 
   defp validate_radius!(radius_meters, maximum) when radius_meters > maximum do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "coordinate near radius_meters must not exceed #{format_number(maximum)}"
   end
 

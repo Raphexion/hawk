@@ -16,11 +16,11 @@ defmodule Hawk.Reader.Cursor do
   def decode!(cursor, sort, schema) when is_binary(cursor) do
     case Plug.Crypto.MessageVerifier.verify(cursor, secret()) do
       {:ok, encoded} -> decode_payload!(encoded, sort, schema)
-      :error -> raise ArgumentError, "invalid or stale page[after] cursor"
+      :error -> raise Hawk.InputError, "invalid or stale page[after] cursor"
     end
   end
 
-  def decode!(_cursor, _sort, _schema), do: raise(ArgumentError, "page[after] must be a string")
+  def decode!(_cursor, _sort, _schema), do: raise(Hawk.InputError, "page[after] must be a string")
 
   defp decode_payload!(encoded, sort, schema) do
     payload =
@@ -35,19 +35,19 @@ defmodule Hawk.Reader.Cursor do
         Enum.zip_with(sort, values, fn {_direction, field}, value -> cast!(schema, field, value) end)
 
       _other ->
-        raise ArgumentError, "invalid or stale page[after] cursor"
+        raise Hawk.InputError, "invalid or stale page[after] cursor"
     end
   end
 
   defp secret do
     Application.get_env(:hawk, :cursor_secret) ||
-      raise ArgumentError, "cursor pagination is not configured"
+      raise Hawk.InputError, "cursor pagination is not configured"
   end
 
   defp cast!(schema, field, value) do
     case Ecto.Type.cast(schema.__schema__(:type, field), value) do
       {:ok, cast} -> cast
-      :error -> raise ArgumentError, "invalid page[after] value for #{inspect(field)}"
+      :error -> raise Hawk.InputError, "invalid page[after] value for #{inspect(field)}"
     end
   end
 end

@@ -74,7 +74,7 @@ defmodule Hawk.ApiNativeContractTest do
 
     test "are unknown filter keys to HTTP clients" do
       for key <- ["taught_by", "waitlist_count"] do
-        assert_raise ArgumentError, ~r/unknown filter key "#{key}"/, fn ->
+        assert_raise Hawk.InputError, ~r/unknown filter key "#{key}"/, fn ->
           Request.request_options(%{"filter" => %{key => "1"}}, reader: Videdal.Courses.Reader)
         end
       end
@@ -101,11 +101,13 @@ defmodule Hawk.ApiNativeContractTest do
 
   describe "custom filter operators" do
     test "an operator the handler does not match is a client error" do
-      assert_raise ArgumentError, ~s(filter "equality_only" does not support operator :neq with the given value), fn ->
-        Reader.all(authority: Authority.system(), filter: %{equality_only: {:neq, true}})
-      end
+      assert_raise Hawk.InputError,
+                   ~s(filter "equality_only" does not support operator :neq with the given value),
+                   fn ->
+                     Reader.all(authority: Authority.system(), filter: %{equality_only: {:neq, true}})
+                   end
 
-      assert_raise ArgumentError, ~r/filter "equality_only" does not support operator :eq/, fn ->
+      assert_raise Hawk.InputError, ~r/filter "equality_only" does not support operator :eq/, fn ->
         Reader.all(authority: Authority.system(), filter: %{equality_only: "yes"})
       end
     end

@@ -59,17 +59,17 @@ defmodule Hawk.Reader.FilterCompilerTest do
     end
 
     test "rejects invalid integer operands and operators" do
-      assert_raise ArgumentError, ~s(invalid integer filter value "many" for field :score), fn ->
+      assert_raise Hawk.InputError, ~s(invalid integer filter value "many" for field :score), fn ->
         compile_grade(%{score: {:gt, "many"}})
       end
 
-      assert_raise ArgumentError,
+      assert_raise Hawk.InputError,
                    "filter operator :in requires a list for integer field :score",
                    fn ->
                      compile_grade(%{score: {:in, "2"}})
                    end
 
-      assert_raise ArgumentError,
+      assert_raise Hawk.InputError,
                    "filter operator :ilike is not supported for integer field :score",
                    fn ->
                      compile_grade(%{score: {:ilike, "2%"}})
@@ -156,17 +156,17 @@ defmodule Hawk.Reader.FilterCompilerTest do
     end
 
     test "raises for unsupported operators" do
-      assert_raise ArgumentError, ~r/unsupported filter operator :starts_with/, fn ->
+      assert_raise Hawk.InputError, ~r/unsupported filter operator :starts_with/, fn ->
         compile(%{name: {:starts_with, "Ada"}})
       end
 
       near = {:near, %{lat: 55.6761, lng: 12.5683, radius_meters: 10_000}}
 
-      assert_raise ArgumentError,
+      assert_raise Hawk.InputError,
                    "filter operator :near requires a declared coordinate filter for field :name",
                    fn -> compile(%{name: near}) end
 
-      assert_raise ArgumentError,
+      assert_raise Hawk.InputError,
                    "filter operator :near requires a declared coordinate filter for field :student_id",
                    fn ->
                      FilterCompiler.compile(
@@ -189,5 +189,17 @@ defmodule Hawk.Reader.FilterCompilerTest do
 
   defp assert_query(query, expected) do
     assert inspect(query) =~ expected
+  end
+
+  test "a handler rejects a value by raising ArgumentError, but its other errors are bugs" do
+    parse = fn {:eq, value} -> Ecto.Query.dynamic([row], row.score == ^String.to_integer(value)) end
+
+    compile = fn handler ->
+      Hawk.Reader.FilterCompiler.compile(Videdal.Grade, Videdal.Grade, %{n: "x"}, %{n: handler})
+    end
+
+    assert_raise Hawk.InputError, fn -> compile.(parse) end
+    assert_raise Hawk.InputError, fn -> compile.(fn {:eq, value} -> String.to_integer(value) end) end
+    assert_raise KeyError, fn -> compile.(fn _value -> Map.fetch!(%{}, :missing) end) end
   end
 end

@@ -26,14 +26,14 @@ defmodule Hawk.JsonApi.RequestTest do
   end
 
   test "request options reject invalid or undeclared soft-delete lifecycle modes" do
-    assert_raise ArgumentError, ~r/invalid deleted filter/, fn ->
+    assert_raise Hawk.InputError, ~r/invalid deleted filter/, fn ->
       Request.request_options(
         %{"filter" => %{"deleted" => "sometimes"}},
         reader: Videdal.Students.Reader
       )
     end
 
-    assert_raise ArgumentError, ~r/unknown filter key "deleted"/, fn ->
+    assert_raise Hawk.InputError, ~r/unknown filter key "deleted"/, fn ->
       Request.request_options(
         %{"filter" => %{"deleted" => "include"}},
         reader: Videdal.Courses.Reader
@@ -97,7 +97,7 @@ defmodule Hawk.JsonApi.RequestTest do
 
   test "declared object filters require an object outer value" do
     for value <- ["7", ["7", "12"]] do
-      assert_raise ArgumentError, "filter :score_range requires an object value", fn ->
+      assert_raise Hawk.InputError, "filter :score_range requires an object value", fn ->
         Request.request_options(
           %{"filter" => %{"score_range" => value}},
           reader: Videdal.Grades.Reader
@@ -107,14 +107,14 @@ defmodule Hawk.JsonApi.RequestTest do
   end
 
   test "ordinary and readerless filters retain strict operator parsing" do
-    assert_raise ArgumentError, "filter value must be a scalar", fn ->
+    assert_raise Hawk.InputError, "filter value must be a scalar", fn ->
       Request.request_options(
         %{"filter" => %{"score" => %{"minimum" => "7", "maximum" => "12"}}},
         reader: Videdal.Grades.Reader
       )
     end
 
-    assert_raise ArgumentError, ~r/unsupported filter operator "minimum"/, fn ->
+    assert_raise Hawk.InputError, ~r/unsupported filter operator "minimum"/, fn ->
       Request.request_options(%{"filter" => %{"score_range" => %{"minimum" => "7"}}})
     end
   end
@@ -148,7 +148,7 @@ defmodule Hawk.JsonApi.RequestTest do
           {:name, Videdal.Schools.Reader},
           {:school_name, Videdal.Courses.Reader}
         ] do
-      assert_raise ArgumentError,
+      assert_raise Hawk.InputError,
                    "filter operator near requires a declared coordinate filter for #{inspect(key)}",
                    fn ->
                      Request.request_options(
@@ -170,7 +170,7 @@ defmodule Hawk.JsonApi.RequestTest do
   end
 
   test "request options require an object for coordinate near filters" do
-    assert_raise ArgumentError, "filter operator near requires an object", fn ->
+    assert_raise Hawk.InputError, "filter operator near requires an object", fn ->
       Request.request_options(%{
         "filter" => %{"location" => %{"near" => "55.6761,12.5683"}}
       })
@@ -182,7 +182,7 @@ defmodule Hawk.JsonApi.RequestTest do
              filter: %{school_name: "Videdal"}
            ]
 
-    assert_raise ArgumentError, ~r/unknown filter key "title"/, fn ->
+    assert_raise Hawk.InputError, ~r/unknown filter key "title"/, fn ->
       Request.request_options(%{"filter" => %{"title" => "Math"}}, reader: Videdal.Schools.Reader)
     end
   end
@@ -192,13 +192,13 @@ defmodule Hawk.JsonApi.RequestTest do
              sort: [asc: :title, desc: :id]
            ]
 
-    assert_raise ArgumentError, ~r/unknown sort column "registration_state"/, fn ->
+    assert_raise Hawk.InputError, ~r/unknown sort column "registration_state"/, fn ->
       Request.request_options(%{"sort" => "registration_state"}, reader: Videdal.Courses.Reader)
     end
   end
 
   test "request options reject unsupported filter operators" do
-    assert_raise ArgumentError, ~r/unsupported filter operator "starts_with"/, fn ->
+    assert_raise Hawk.InputError, ~r/unsupported filter operator "starts_with"/, fn ->
       Request.request_options(%{"filter" => %{"name" => %{"starts_with" => "math"}}})
     end
   end
@@ -286,11 +286,11 @@ defmodule Hawk.JsonApi.RequestTest do
     hostile_include = hostile_name("include")
     hostile_sort = hostile_name("sort")
 
-    assert_raise ArgumentError, ~r/unknown include/, fn ->
+    assert_raise Hawk.InputError, ~r/unknown include/, fn ->
       Request.request_options(%{"include" => hostile_include})
     end
 
-    assert_raise ArgumentError, ~r/unknown sort column/, fn ->
+    assert_raise Hawk.InputError, ~r/unknown sort column/, fn ->
       Request.request_options(%{"sort" => hostile_sort})
     end
 

@@ -71,7 +71,7 @@ defmodule Hawk.Reader.FilterHandlerErrorsTest do
         assert compile(@owner, @key, {:eq, true}).wheres == []
 
         for {operator, operand} <- [neq: true, eq: "yes"] do
-          assert_raise ArgumentError,
+          assert_raise Hawk.InputError,
                        "filter #{inspect(to_string(@key))} does not support operator #{inspect(operator)} with the given value",
                        fn -> compile(@owner, @key, {operator, operand}) end
         end

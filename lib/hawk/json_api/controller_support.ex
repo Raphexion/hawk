@@ -15,11 +15,16 @@ defmodule Hawk.JsonApi.ControllerSupport do
     end
   rescue
     _error in Hawk.JsonApi.MissingAuthorityError -> unauthenticated(conn)
-    error in ArgumentError -> json(conn, 400, bad_request(presentation(conn), error.message))
-    # Ecto and its adapter validate typed operands, including custom filters.
-    # The exception message contains the full query and policy values, so it
-    # must not be sent to the client.
-    _error in Ecto.Query.CastError -> json(conn, 400, bad_request(presentation(conn), "invalid filter value"))
+    error in Hawk.InputError -> json(conn, 400, bad_request(presentation(conn), error.message))
+  end
+
+  # Runs a read that uses the client's filters. Ecto validates typed operands,
+  # including those of custom filters. Its message contains the full query and
+  # policy values, so it must not be sent to the client.
+  def client_read(fun) when is_function(fun, 0) do
+    fun.()
+  rescue
+    Ecto.Query.CastError -> reraise Hawk.InputError, [message: "invalid filter value"], __STACKTRACE__
   end
 
   def authority!(%{assigns: %{hawk_authority: %Hawk.Authority{} = authority}}, _public?), do: authority

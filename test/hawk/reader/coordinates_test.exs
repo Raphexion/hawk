@@ -200,7 +200,7 @@ defmodule Hawk.Reader.CoordinatesTest do
     ]
 
     for {params, message} <- invalid do
-      assert_raise ArgumentError, message, fn ->
+      assert_raise Hawk.InputError, message, fn ->
         FilterCompiler.compile(
           Place,
           Place,
@@ -213,7 +213,7 @@ defmodule Hawk.Reader.CoordinatesTest do
   end
 
   test "coordinate filters reject operators other than near" do
-    assert_raise ArgumentError,
+    assert_raise Hawk.InputError,
                  "filter operator :eq is not supported for coordinate field :location",
                  fn ->
                    FilterCompiler.compile(

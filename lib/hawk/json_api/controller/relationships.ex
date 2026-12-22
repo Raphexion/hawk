@@ -246,7 +246,7 @@ defmodule Hawk.JsonApi.Controller.Relationships do
       |> apply_related_limit(page)
 
     %{
-      models: related_reader.repo().all(query),
+      models: ControllerSupport.client_read(fn -> related_reader.repo().all(query) end),
       page: page,
       total_count: related_total_count(base_query, related_reader, page)
     }
@@ -330,7 +330,7 @@ defmodule Hawk.JsonApi.Controller.Relationships do
        do: page
 
   defp enforce_related_max_page_size!(%{size: size}, max_page_size) do
-    raise ArgumentError, "page size #{inspect(size)} exceeds maximum #{inspect(max_page_size)}"
+    raise Hawk.InputError, "page size #{inspect(size)} exceeds maximum #{inspect(max_page_size)}"
   end
 
   defp related_select(:linkage, model, _authority, _fields, _presentation), do: [Schema.identity(model)]
@@ -359,14 +359,14 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   end
 
   defp apply_related_offset(_query, %{number: number}) do
-    raise ArgumentError, "page number must be a positive integer, got: #{inspect(number)}"
+    raise Hawk.InputError, "page number must be a positive integer, got: #{inspect(number)}"
   end
 
   defp apply_related_limit(query, %{size: nil}), do: query
   defp apply_related_limit(query, %{size: size}) when is_integer(size) and size >= 0, do: limit(query, ^size)
 
   defp apply_related_limit(_query, %{size: size}) do
-    raise ArgumentError, "page size must be a non-negative integer, got: #{inspect(size)}"
+    raise Hawk.InputError, "page size must be a non-negative integer, got: #{inspect(size)}"
   end
 
   defp linkage_document(parent, model, relationship_name, related, presentation) do
@@ -441,7 +441,7 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   defp normalize_id(id), do: Request.validate_uuid!(id)
 
   defp reject_cursor!(%{"page" => %{"after" => cursor}}) when not is_nil(cursor) do
-    raise ArgumentError, "relationship endpoints do not support page[after]; use page[number] instead"
+    raise Hawk.InputError, "relationship endpoints do not support page[after]; use page[number] instead"
   end
 
   defp reject_cursor!(_params), do: :ok

@@ -20,7 +20,7 @@ defmodule Hawk.Reader.CursorTest do
   end
 
   test "rejects cursors that are not strings" do
-    assert_raise ArgumentError, "page[after] must be a string", fn ->
+    assert_raise Hawk.InputError, "page[after] must be a string", fn ->
       Cursor.decode!(%{"x" => 1}, @sort, Course)
     end
   end
@@ -33,20 +33,20 @@ defmodule Hawk.Reader.CursorTest do
           {1, @sort, :not_a_list},
           :unexpected
         ] do
-      assert_raise ArgumentError, "invalid or stale page[after] cursor", fn ->
+      assert_raise Hawk.InputError, "invalid or stale page[after] cursor", fn ->
         Cursor.decode!(sign(payload), @sort, Course)
       end
     end
   end
 
   test "rejects signed cursors whose payload is not an Erlang term" do
-    assert_raise ArgumentError, "invalid or stale page[after] cursor", fn ->
+    assert_raise Hawk.InputError, "invalid or stale page[after] cursor", fn ->
       Cursor.decode!(sign_binary("not a term"), @sort, Course)
     end
   end
 
   test "rejects signed values that do not cast to the sort field's type" do
-    assert_raise ArgumentError, "invalid page[after] value for :seat_count", fn ->
+    assert_raise Hawk.InputError, "invalid page[after] value for :seat_count", fn ->
       Cursor.decode!(sign({1, @sort, ["three", "Algebra"]}), @sort, Course)
     end
   end
@@ -58,7 +58,7 @@ defmodule Hawk.Reader.CursorTest do
 
     refute Cursor.configured?()
 
-    assert_raise ArgumentError, "cursor pagination is not configured", fn ->
+    assert_raise Hawk.InputError, "cursor pagination is not configured", fn ->
       Cursor.encode(@sort, %Course{seat_count: 3, title: "Algebra"})
     end
   end

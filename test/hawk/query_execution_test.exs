@@ -175,7 +175,7 @@ defmodule Hawk.QueryExecutionTest do
   end
 
   test "undeclared caller query filters are rejected before reaching the source reader" do
-    assert_raise ArgumentError, ~r/unknown query filter key :teacher_id/, fn ->
+    assert_raise Hawk.InputError, ~r/unknown query filter key :teacher_id/, fn ->
       Videdal.SimilarCourses.page(
         authority: Authority.public(),
         filter: %{teacher_id: Ecto.UUID.generate()}
@@ -268,7 +268,7 @@ defmodule Hawk.QueryExecutionTest do
   end
 
   test "offset-only query declarations reject cursor pagination explicitly" do
-    assert_raise ArgumentError,
+    assert_raise Hawk.InputError,
                  ~r/Hawk query :similar_courses supports offset pagination only/,
                  fn ->
                    Videdal.SimilarCourses.page(

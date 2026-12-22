@@ -175,7 +175,7 @@ defmodule Hawk.Query do
 
   defp validate_page!(%{pagination: :offset, name: name}, %{page: %{after: cursor}})
        when not is_nil(cursor) do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "Hawk query #{inspect(name)} supports offset pagination only; page[after] is not supported"
   end
 
@@ -204,7 +204,7 @@ defmodule Hawk.Query do
     filter
     |> Enum.map(fn {key, value} ->
       unless MapSet.member?(filter_keys, key) do
-        raise ArgumentError, "unknown query filter key #{inspect(key)}"
+        raise Hawk.InputError, "unknown query filter key #{inspect(key)}"
       end
 
       {Map.fetch!(source_filters, key), value}

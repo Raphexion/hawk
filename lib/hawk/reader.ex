@@ -391,7 +391,7 @@ defmodule Hawk.Reader do
        do: page
 
   defp enforce_max_page_size!(%{size: size}, max_page_size) do
-    raise ArgumentError, "page size #{inspect(size)} exceeds maximum #{inspect(max_page_size)}"
+    raise Hawk.InputError, "page size #{inspect(size)} exceeds maximum #{inspect(max_page_size)}"
   end
 
   defp validate_rank_scope!(_config, nil), do: :ok
@@ -749,11 +749,11 @@ defmodule Hawk.Reader do
 
   defp validate_page_mode!(%{after: after_cursor, number: number})
        when not is_nil(after_cursor) and not is_nil(number) do
-    raise ArgumentError, "page[after] cannot be combined with page[number]"
+    raise Hawk.InputError, "page[after] cannot be combined with page[number]"
   end
 
   defp validate_page_mode!(%{size: 0}) do
-    raise ArgumentError, "page size must be positive for paged reads"
+    raise Hawk.InputError, "page size must be positive for paged reads"
   end
 
   defp validate_page_mode!(page), do: page
@@ -847,7 +847,7 @@ defmodule Hawk.Reader do
   end
 
   defp apply_offset(_query, %{number: number}) do
-    raise ArgumentError, "page number must be a positive integer, got: #{inspect(number)}"
+    raise Hawk.InputError, "page number must be a positive integer, got: #{inspect(number)}"
   end
 
   defp apply_limit(query, %{size: nil}), do: query
@@ -857,6 +857,6 @@ defmodule Hawk.Reader do
   end
 
   defp apply_limit(_query, %{size: size}) do
-    raise ArgumentError, "page size must be a non-negative integer, got: #{inspect(size)}"
+    raise Hawk.InputError, "page size must be a non-negative integer, got: #{inspect(size)}"
   end
 end

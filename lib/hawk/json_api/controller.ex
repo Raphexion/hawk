@@ -188,7 +188,7 @@ defmodule Hawk.JsonApi.Controller do
 
       opts = Keyword.put(opts, :select, select)
 
-      result = resource.page(opts)
+      result = ControllerSupport.client_read(fn -> resource.page(opts) end)
       models = result.entries
       page = result.page
 

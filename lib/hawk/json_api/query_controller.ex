@@ -32,7 +32,9 @@ defmodule Hawk.JsonApi.QueryController do
           |> Keyword.put(:params, query_params(params))
           |> Keyword.put(:select, select)
 
-        case query.page(opts) do
+        result = ControllerSupport.client_read(fn -> query.page(opts) end)
+
+        case result do
           {:error, %Hawk.Error{} = error} ->
             ControllerSupport.json(
               conn,
@@ -63,7 +65,7 @@ defmodule Hawk.JsonApi.QueryController do
   defp query_params(params) do
     case Map.get(params, "query", %{}) do
       query when is_map(query) -> query
-      _other -> raise ArgumentError, "query must be an object"
+      _other -> raise Hawk.InputError, "query must be an object"
     end
   end
 end

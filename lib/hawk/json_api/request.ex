@@ -30,7 +30,7 @@ defmodule Hawk.JsonApi.Request do
   def validate_uuid!(id, label \\ "id") do
     case Ecto.UUID.cast(id) do
       {:ok, uuid} -> uuid
-      :error -> raise ArgumentError, "#{label} must be a valid UUID"
+      :error -> raise Hawk.InputError, "#{label} must be a valid UUID"
     end
   end
 
@@ -46,7 +46,7 @@ defmodule Hawk.JsonApi.Request do
         {:short_id, String.downcase(id)}
 
       true ->
-        raise ArgumentError, "id must be a valid UUID or 8-character short id"
+        raise Hawk.InputError, "id must be a valid UUID or 8-character short id"
     end
   end
 
@@ -102,7 +102,7 @@ defmodule Hawk.JsonApi.Request do
   def validate_action_document!(params) when is_map(params) do
     case Map.get(params, "meta") do
       meta when is_map(meta) -> :ok
-      _missing_or_invalid -> raise ArgumentError, "action request document must include a meta object"
+      _missing_or_invalid -> raise Hawk.InputError, "action request document must include a meta object"
     end
   end
 
@@ -164,7 +164,7 @@ defmodule Hawk.JsonApi.Request do
       name = pair |> String.split("=", parts: 2) |> hd() |> URI.decode_www_form()
 
       if reserved_query_parameter?(name) and name not in allowed_parameters do
-        raise ArgumentError, "unknown JSON:API query parameter #{inspect(name)}"
+        raise Hawk.InputError, "unknown JSON:API query parameter #{inspect(name)}"
       end
     end)
   end
@@ -183,14 +183,14 @@ defmodule Hawk.JsonApi.Request do
   defp request_data!(params) do
     case Map.get(params, "data") do
       data when is_map(data) -> data
-      _other -> raise ArgumentError, "request document must include a data object"
+      _other -> raise Hawk.InputError, "request document must include a data object"
     end
   end
 
   defp validate_type!(data, expected_type) do
     case Map.get(data, "type") do
       ^expected_type -> :ok
-      _other -> raise ArgumentError, "expected data.type to be #{inspect(expected_type)}"
+      _other -> raise Hawk.InputError, "expected data.type to be #{inspect(expected_type)}"
     end
   end
 
@@ -199,14 +199,14 @@ defmodule Hawk.JsonApi.Request do
   defp validate_update_identity!(data, :updatable, opts) do
     case Map.get(data, "id") do
       nil ->
-        raise ArgumentError, "update data.id is required"
+        raise Hawk.InputError, "update data.id is required"
 
       id ->
         body_id = validate_uuid!(id, "data.id")
         path_id = opts |> Keyword.get(:path_id, id) |> validate_uuid!("request path id")
 
         unless body_id == path_id do
-          raise ArgumentError, "data.id must match the request path id"
+          raise Hawk.InputError, "data.id must match the request path id"
         end
     end
   end
@@ -215,7 +215,7 @@ defmodule Hawk.JsonApi.Request do
     attributes = Map.get(data, "attributes", %{})
 
     unless is_map(attributes) do
-      raise ArgumentError, "data.attributes must be an object"
+      raise Hawk.InputError, "data.attributes must be an object"
     end
 
     allowed = allowed_attribute_names(json_api, capability)
@@ -224,7 +224,7 @@ defmodule Hawk.JsonApi.Request do
     |> Map.keys()
     |> Enum.each(fn name ->
       unless MapSet.member?(allowed, name) do
-        raise ArgumentError, "unknown attribute #{inspect(name)}"
+        raise Hawk.InputError, "unknown attribute #{inspect(name)}"
       end
     end)
   end
@@ -233,20 +233,20 @@ defmodule Hawk.JsonApi.Request do
     relationships = Map.get(data, "relationships", %{})
 
     unless is_map(relationships) do
-      raise ArgumentError, "data.relationships must be an object"
+      raise Hawk.InputError, "data.relationships must be an object"
     end
 
     allowed = allowed_relationship_names(json_api, capability)
 
     Enum.each(relationships, fn {name, relationship} ->
       unless MapSet.member?(allowed, name) do
-        raise ArgumentError, "unknown relationship #{inspect(name)}"
+        raise Hawk.InputError, "unknown relationship #{inspect(name)}"
       end
 
       metadata = Map.fetch!(json_api.relationships, String.to_existing_atom(name))
 
       if match?(%{"data" => nil}, relationship) and Map.get(metadata, :nullable, true) == false do
-        raise ArgumentError, "relationship #{name} data must not be null"
+        raise Hawk.InputError, "relationship #{name} data must not be null"
       end
 
       validate_relationship_identifier!(model, Schema.relationship_source!(json_api, name), relationship)
@@ -281,23 +281,23 @@ defmodule Hawk.JsonApi.Request do
         validate_uuid!(id, "relationship #{name} id")
 
       {:one, %{"type" => other_type}} ->
-        raise ArgumentError,
+        raise Hawk.InputError,
               "expected relationship #{name} type to be #{inspect(expected_type)}, got #{inspect(other_type)}"
 
       {:many, items} when is_list(items) ->
         Enum.each(items, &validate_many_relationship_identifier!(&1, name, expected_type))
 
       {:many, _other} ->
-        raise ArgumentError, "relationship #{name} data must be an array"
+        raise Hawk.InputError, "relationship #{name} data must be an array"
 
       {:one, _other} ->
-        raise ArgumentError,
+        raise Hawk.InputError,
               "relationship #{name} data must be null or a resource identifier object"
     end
   end
 
   defp validate_relationship_identifier!(_model, name, _relationship) do
-    raise ArgumentError, "relationship #{name} must include data"
+    raise Hawk.InputError, "relationship #{name} must include data"
   end
 
   defp validate_many_relationship_identifier!(
@@ -309,12 +309,12 @@ defmodule Hawk.JsonApi.Request do
        do: validate_uuid!(id, "relationship #{name} id")
 
   defp validate_many_relationship_identifier!(%{"type" => other_type}, name, expected_type) do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "expected relationship #{name} type to be #{inspect(expected_type)}, got #{inspect(other_type)}"
   end
 
   defp validate_many_relationship_identifier!(_item, name, _expected_type) do
-    raise ArgumentError, "relationship #{name} data must contain resource identifier objects"
+    raise Hawk.InputError, "relationship #{name} data must contain resource identifier objects"
   end
 
   defp atomize_allowed(attrs, allowed, json_api) do
@@ -384,9 +384,9 @@ defmodule Hawk.JsonApi.Request do
     Keyword.put(opts, :sort, order)
   end
 
-  defp put_sort(_opts, _sort, _reader), do: raise(ArgumentError, "sort must be a string")
+  defp put_sort(_opts, _sort, _reader), do: raise(Hawk.InputError, "sort must be a string")
 
-  defp parse_sort_field!("", _reader), do: raise(ArgumentError, "sort fields must not be empty")
+  defp parse_sort_field!("", _reader), do: raise(Hawk.InputError, "sort fields must not be empty")
 
   defp parse_sort_field!("-" <> column, reader),
     do: {:desc, declared_reader_key!(reader, :sort_keys, column, "sort column")}
@@ -403,22 +403,27 @@ defmodule Hawk.JsonApi.Request do
         |> put_page_total(Map.get(page, "total"))
 
       _page ->
-        raise ArgumentError, "page must be an object"
+        raise Hawk.InputError, "page must be an object"
     end
   end
 
   defp put_page_value(page, _key, nil), do: page
   defp put_page_value(page, key, value) when is_integer(value), do: Map.put(page, key, value)
 
-  defp put_page_value(page, key, value) when is_binary(value),
-    do: Map.put(page, key, String.to_integer(value))
+  defp put_page_value(page, key, value) when is_binary(value) do
+    case Integer.parse(value) do
+      {integer, ""} -> Map.put(page, key, integer)
+      _invalid -> invalid_page_value!(key)
+    end
+  end
 
-  defp put_page_value(_page, key, _value),
-    do: raise(ArgumentError, "page[#{key}] must be an integer")
+  defp put_page_value(_page, key, _value), do: invalid_page_value!(key)
+
+  defp invalid_page_value!(key), do: raise(Hawk.InputError, "page[#{key}] must be an integer")
 
   defp put_page_after(page, nil), do: page
   defp put_page_after(page, value) when is_binary(value), do: Map.put(page, :after, value)
-  defp put_page_after(_page, _value), do: raise(ArgumentError, "page[after] must be a string")
+  defp put_page_after(_page, _value), do: raise(Hawk.InputError, "page[after] must be a string")
 
   defp put_page_total(page, nil), do: page
   defp put_page_total(page, true), do: Map.put(page, :total, true)
@@ -429,7 +434,7 @@ defmodule Hawk.JsonApi.Request do
   defp put_page_total(page, "0"), do: Map.put(page, :total, false)
 
   defp put_page_total(_page, _value),
-    do: raise(ArgumentError, "page[total] must be a boolean")
+    do: raise(Hawk.InputError, "page[total] must be a boolean")
 
   defp parse_fields(nil), do: %{}
   defp parse_fields(fields) when fields == %{}, do: %{}
@@ -440,11 +445,11 @@ defmodule Hawk.JsonApi.Request do
     end)
   end
 
-  defp parse_fields(_fields), do: raise(ArgumentError, "fields must be an object")
+  defp parse_fields(_fields), do: raise(Hawk.InputError, "fields must be an object")
 
   defp field_type!(type) when is_binary(type), do: type
   defp field_type!(type) when is_atom(type), do: Atom.to_string(type)
-  defp field_type!(_type), do: raise(ArgumentError, "field resource type must be a string")
+  defp field_type!(_type), do: raise(Hawk.InputError, "field resource type must be a string")
 
   defp parse_fieldset!(fieldset) when is_binary(fieldset) do
     fieldset
@@ -454,7 +459,7 @@ defmodule Hawk.JsonApi.Request do
     |> MapSet.new()
   end
 
-  defp parse_fieldset!(_fieldset), do: raise(ArgumentError, "field set must be a string")
+  defp parse_fieldset!(_fieldset), do: raise(Hawk.InputError, "field set must be a string")
 
   defp parse_filter(nil, _reader), do: :all
   defp parse_filter(filter, _reader) when filter == %{}, do: :all
@@ -469,7 +474,7 @@ defmodule Hawk.JsonApi.Request do
     end)
   end
 
-  defp parse_filter(_filter, _reader), do: raise(ArgumentError, "filter must be an object")
+  defp parse_filter(_filter, _reader), do: raise(Hawk.InputError, "filter must be an object")
 
   defp ordinary_filter(params) do
     case Map.get(params, "filter") do
@@ -491,7 +496,7 @@ defmodule Hawk.JsonApi.Request do
         :exclude
 
       {_value, nil} ->
-        raise ArgumentError, "unknown filter key \"deleted\""
+        raise Hawk.InputError, "unknown filter key \"deleted\""
 
       {value, %{expose: expose}} ->
         mode = parse_deleted_mode!(value)
@@ -499,7 +504,7 @@ defmodule Hawk.JsonApi.Request do
         if mode in expose do
           mode
         else
-          raise ArgumentError, "deleted filter #{inspect(value)} is not exposed by this reader"
+          raise Hawk.InputError, "deleted filter #{inspect(value)} is not exposed by this reader"
         end
     end
   end
@@ -510,7 +515,7 @@ defmodule Hawk.JsonApi.Request do
   defp parse_deleted_mode!(:only), do: :only
 
   defp parse_deleted_mode!(value) do
-    raise ArgumentError, "invalid deleted filter #{inspect(value)}; expected \"include\" or \"only\""
+    raise Hawk.InputError, "invalid deleted filter #{inspect(value)}; expected \"include\" or \"only\""
   end
 
   defp reader_soft_delete(nil), do: nil
@@ -532,7 +537,7 @@ defmodule Hawk.JsonApi.Request do
       end
 
     unless Map.has_key?(coordinate_filters, key) do
-      raise ArgumentError,
+      raise Hawk.InputError,
             "filter operator near requires a declared coordinate filter for #{inspect(key)}"
     end
   end
@@ -569,7 +574,7 @@ defmodule Hawk.JsonApi.Request do
     do: preserve_object_value(value)
 
   defp parse_filter_value!(_value, :object, key),
-    do: raise(ArgumentError, "filter #{inspect(key)} requires an object value")
+    do: raise(Hawk.InputError, "filter #{inspect(key)} requires an object value")
 
   defp parse_filter_value!(%{} = value, nil, _key) when map_size(value) == 1 do
     [{operator, operand}] = Map.to_list(value)
@@ -578,7 +583,7 @@ defmodule Hawk.JsonApi.Request do
   end
 
   defp parse_filter_value!(value, nil, _key) when is_list(value) or is_map(value),
-    do: raise(ArgumentError, "filter value must be a scalar")
+    do: raise(Hawk.InputError, "filter value must be a scalar")
 
   defp parse_filter_value!(value, nil, _key), do: parse_filter_scalar(value)
 
@@ -596,21 +601,24 @@ defmodule Hawk.JsonApi.Request do
   defp parse_filter_operand!(:near, operand) when is_map(operand), do: operand
 
   defp parse_filter_operand!(:near, _operand),
-    do: raise(ArgumentError, "filter operator near requires an object")
+    do: raise(Hawk.InputError, "filter operator near requires an object")
 
   defp parse_filter_operand!(operator, values) when operator in [:in, :not_in] and is_list(values),
     do: Enum.map(values, &parse_filter_scalar!/1)
 
   defp parse_filter_operand!(operator, _operand) when operator in [:in, :not_in],
-    do: raise(ArgumentError, "filter operator #{operator} requires a list")
+    do: raise(Hawk.InputError, "filter operator #{operator} requires a list")
 
   defp parse_filter_operand!(_operator, operand) when is_list(operand) or is_map(operand),
-    do: raise(ArgumentError, "filter operator requires a scalar operand")
+    do: raise(Hawk.InputError, "filter operator requires a scalar operand")
+
+  # Text to search for, even when it reads "true".
+  defp parse_filter_operand!(operator, operand) when operator in [:like, :ilike], do: operand
 
   defp parse_filter_operand!(_operator, operand), do: parse_filter_scalar(operand)
 
   defp parse_filter_scalar!(value) when is_list(value) or is_map(value),
-    do: raise(ArgumentError, "filter list values must be scalars")
+    do: raise(Hawk.InputError, "filter list values must be scalars")
 
   defp parse_filter_scalar!(value), do: parse_filter_scalar(value)
 
@@ -622,7 +630,7 @@ defmodule Hawk.JsonApi.Request do
   end
 
   defp parse_filter_operator!(operator),
-    do: raise(ArgumentError, "unsupported filter operator #{inspect(operator)}")
+    do: raise(Hawk.InputError, "unsupported filter operator #{inspect(operator)}")
 
   defp parse_filter_scalar("true"), do: true
   defp parse_filter_scalar("false"), do: false
@@ -641,13 +649,13 @@ defmodule Hawk.JsonApi.Request do
   end
 
   defp parse_include(_include, _reader, _model, _authority, _presentation),
-    do: raise(ArgumentError, "include must be a string")
+    do: raise(Hawk.InputError, "include must be a string")
 
   defp include_segments!(path) do
     segments = String.split(path, ".")
 
     if "" in segments do
-      raise ArgumentError, "include paths must not contain empty segments"
+      raise Hawk.InputError, "include paths must not contain empty segments"
     end
 
     segments
@@ -675,7 +683,7 @@ defmodule Hawk.JsonApi.Request do
          true <- source in preload_keys(reader) do
       source
     else
-      _unknown_or_unavailable -> raise ArgumentError, "unknown include #{inspect(segment)}"
+      _unknown_or_unavailable -> raise Hawk.InputError, "unknown include #{inspect(segment)}"
     end
   end
 
@@ -686,7 +694,7 @@ defmodule Hawk.JsonApi.Request do
     |> preload_keys()
     |> Enum.find(&(to_string(&1) == segment))
     |> case do
-      nil -> raise ArgumentError, "unknown include #{inspect(segment)}"
+      nil -> raise Hawk.InputError, "unknown include #{inspect(segment)}"
       key -> key
     end
   end
@@ -699,7 +707,7 @@ defmodule Hawk.JsonApi.Request do
       |> apply(function, [])
       |> Enum.find(&(to_string(&1) == value))
       |> case do
-        nil -> raise ArgumentError, "unknown #{label} #{inspect(value)}"
+        nil -> raise Hawk.InputError, "unknown #{label} #{inspect(value)}"
         key -> key
       end
     else
@@ -771,7 +779,7 @@ defmodule Hawk.JsonApi.Request do
     String.to_existing_atom(value)
   rescue
     ArgumentError ->
-      reraise ArgumentError, [message: "unknown #{label} #{inspect(value)}"], __STACKTRACE__
+      reraise Hawk.InputError, [message: "unknown #{label} #{inspect(value)}"], __STACKTRACE__
   end
 
   defp uuid?(id), do: match?({:ok, _uuid}, Ecto.UUID.cast(id))

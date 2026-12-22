@@ -4,7 +4,7 @@ defmodule Hawk.Reader.FilterCompiler do
 
   This module implements the default direct-field behavior. Direct integer
   filters are cast and operator-checked before query construction so malformed
-  external input fails as `ArgumentError` instead of escaping from Ecto later.
+  external input fails as `Hawk.InputError` instead of escaping from Ecto later.
   Declared coordinate filters dispatch through `Hawk.Reader.Coordinates` before
   generic custom handlers. Reader modules layer custom handlers and join
   planning around this compiler.
@@ -57,8 +57,16 @@ defmodule Hawk.Reader.FilterCompiler do
          ) do
       :all -> query
       :none -> where(query, false)
-      dynamic -> where(query, ^dynamic)
+      dynamic -> apply_dynamic(query, dynamic)
     end
+  end
+
+  # Ecto evaluates `^` expressions in a handler's `dynamic` only now, so a
+  # handler that parses its value there fails here rather than when called.
+  defp apply_dynamic(query, dynamic) do
+    where(query, ^dynamic)
+  rescue
+    error in ArgumentError -> reraise Hawk.InputError, [message: Exception.message(error)], __STACKTRACE__
   end
 
   defp compile_filter(_schema, :all, _handlers, _coordinate_filters, _attach_trigger_keys), do: :all
@@ -104,7 +112,7 @@ defmodule Hawk.Reader.FilterCompiler do
   end
 
   defp reject_undeclared_near!(field, {:near, _params}) do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "filter operator :near requires a declared coordinate filter for field #{inspect(field)}"
   end
 
@@ -146,10 +154,14 @@ defmodule Hawk.Reader.FilterCompiler do
   rescue
     error in FunctionClauseError ->
       if own_handler_clause_error?(error, handler) do
-        reraise ArgumentError, [message: unsupported_handler_value(field, value)], __STACKTRACE__
+        reraise Hawk.InputError, [message: unsupported_handler_value(field, value)], __STACKTRACE__
       else
         reraise error, __STACKTRACE__
       end
+
+    # Handlers parse the value they are given, and parsing raises ArgumentError.
+    error in ArgumentError ->
+      reraise Hawk.InputError, [message: Exception.message(error)], __STACKTRACE__
   end
 
   defp own_handler_clause_error?(%FunctionClauseError{module: module, function: function, arity: arity}, handler) do
@@ -228,8 +240,12 @@ defmodule Hawk.Reader.FilterCompiler do
   end
 
   defp compile_validated_root_field_value(field, {:near, _params}) do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "filter operator :near requires a declared coordinate filter for field #{inspect(field)}"
+  end
+
+  defp compile_validated_root_field_value(field, {operator, _value}) when operator in [:like, :ilike] do
+    raise Hawk.InputError, "filter operator #{inspect(operator)} requires text for field #{inspect(field)}"
   end
 
   defp combine(:and, :none, _right), do: :none
@@ -260,12 +276,12 @@ defmodule Hawk.Reader.FilterCompiler do
   end
 
   defp prepare_integer_value!(field, {operator, _value}) when operator in [:in, :not_in] do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "filter operator #{inspect(operator)} requires a list for integer field #{inspect(field)}"
   end
 
   defp prepare_integer_value!(field, {operator, nil}) when operator in @comparison_operators do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "filter operator #{inspect(operator)} requires an integer for field #{inspect(field)}"
   end
 
@@ -274,7 +290,7 @@ defmodule Hawk.Reader.FilterCompiler do
   end
 
   defp prepare_integer_value!(field, {operator, _value}) when operator in @operators do
-    raise ArgumentError,
+    raise Hawk.InputError,
           "filter operator #{inspect(operator)} is not supported for integer field #{inspect(field)}"
   end
 
@@ -283,7 +299,7 @@ defmodule Hawk.Reader.FilterCompiler do
   defp cast_integer!(value, field) do
     case Ecto.Type.cast(:integer, value) do
       {:ok, integer} -> integer
-      :error -> raise ArgumentError, "invalid integer filter value #{inspect(value)} for field #{inspect(field)}"
+      :error -> raise Hawk.InputError, "invalid integer filter value #{inspect(value)} for field #{inspect(field)}"
     end
   end
 
@@ -315,6 +331,6 @@ defmodule Hawk.Reader.FilterCompiler do
   end
 
   defp raise_unsupported_operator!(operator) do
-    raise ArgumentError, "unsupported filter operator #{inspect(operator)}"
+    raise Hawk.InputError, "unsupported filter operator #{inspect(operator)}"
   end
 end

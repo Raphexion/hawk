@@ -85,7 +85,7 @@ defmodule Hawk.OpenApiPrecisionTest do
     document = fn relationships -> %{"data" => %{"type" => "courses", "relationships" => relationships}} end
     opts = [presentation: NonNullRelationshipPresentation]
 
-    assert_raise ArgumentError, ~r/campus.*must not be null/, fn ->
+    assert_raise Hawk.InputError, ~r/campus.*must not be null/, fn ->
       Request.validate_document!(document.(%{"campus" => %{"data" => nil}}), Videdal.Course, :creatable, opts)
     end
 
@@ -96,7 +96,7 @@ defmodule Hawk.OpenApiPrecisionTest do
     # Existing adapters without an explicit constraint still accept null.
     assert :ok = Request.validate_document!(document.(%{"school" => %{"data" => nil}}), Videdal.Course, :creatable)
 
-    assert_raise ArgumentError, ~r/campus.*must not be null/, fn ->
+    assert_raise Hawk.InputError, ~r/campus.*must not be null/, fn ->
       document.(%{"campus" => %{"data" => nil}})
       |> put_in(["data", "id"], Ecto.UUID.generate())
       |> Request.validate_document!(Videdal.Course, :updatable, opts)

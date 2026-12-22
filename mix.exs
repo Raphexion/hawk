@@ -98,6 +98,7 @@ defmodule Hawk.MixProject do
           Hawk.RepositoryBoundary,
           Hawk.Result,
           Hawk.Error,
+          Hawk.InputError,
           Hawk.Errors,
           Hawk.Filter,
           Hawk.Reader.Coordinates

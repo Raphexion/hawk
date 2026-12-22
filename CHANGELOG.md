@@ -120,6 +120,28 @@ crash. It still raises when the role can read no teachers at all.
   Delete any workaround that kept such rows out of the index.
 - **Check:** soft-delete a related record and open the index.
 
+#### 7. Invalid caller input raises `Hawk.InputError`
+
+Readers, `Hawk.JsonApi.Request` and queries raised `ArgumentError` for bad client
+values, and JSON:API controllers answered every `ArgumentError` with a `400`,
+including one from a bug in your own code. Now only `Hawk.InputError` becomes a
+`400`; any other exception reaches your application as a server error.
+
+- **Find:** `grep -rn 'ArgumentError' lib test`. Look for:
+  1. `rescue ArgumentError` around a Hawk reader, query or `Hawk.JsonApi.Request`
+     call;
+  2. `raise ArgumentError` that is meant to reach a client from a writer, an
+     action, a query's `cast_params/1` or a reader's `scope/3`;
+  3. `assert_raise ArgumentError` for bad filters, sorts, includes, page sizes and
+     cursors.
+- **Change:** (1) and (3) use `Hawk.InputError`. For (2), return a validation error
+  from writers and actions (`Hawk.MutationContext.add_param_error/4`) and
+  `{:error, Hawk.Error.bad_request("...")}` from `cast_params/1`; raise
+  `Hawk.InputError` in a `scope/3`. A custom **filter** that raises
+  `ArgumentError` needs no change: it still answers `400`.
+- **Check:** `mix test`. Then watch error reports after deploying: a new `500` is a
+  bug that used to be reported to the client as its own mistake.
+
 #### Also check: handwritten ownership rules
 
 Nothing fails here, but the bug fixed in `owned_by:` (see Security) is easy to
@@ -171,6 +193,9 @@ take over a record by setting the owner to themselves. Compare the stored
   policy and an adapter's `operations/1` now restrict it, as they do routes.
 - A plan step that runs a failing two-phase action returns
   `{:failed_step, step, reason}` instead of raising.
+- JSON:API controllers no longer report bugs in host code as a `400` carrying the
+  exception's message, nor cast errors from queries outside the client's read.
+- `filter[title][like]=true` searches for the text "true" instead of crashing.
 - LiveView indexes and pages no longer crash when one row's related record is
   soft-deleted or out of the role's scope; the field is blank.
 - Queries no longer emit a `next_cursor` that they then reject. They use numbered

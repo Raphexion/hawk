@@ -88,7 +88,7 @@ defmodule Hawk.OpenApiResourceAdapterTest do
              model: Videdal.ExternalCourse
            ) == [preloads: [teacher: [:school]]]
 
-    assert_raise ArgumentError, ~r/unknown include "teacher"/, fn ->
+    assert_raise Hawk.InputError, ~r/unknown include "teacher"/, fn ->
       Hawk.JsonApi.Request.request_options(
         %{"include" => "teacher"},
         reader: Videdal.ExternalCourses.Reader,

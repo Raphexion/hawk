@@ -230,6 +230,22 @@ captures. Only unmatched clauses of the function returned by the filter block
 are translated; a `FunctionClauseError` raised by a helper or nested callback
 the handler calls still propagates, so real bugs are not hidden.
 
+To reject a value yourself, raise `Hawk.InputError` with a message that is safe to
+show to the client:
+
+```elixir
+filter :term do
+  fn {:eq, term} ->
+    unless term in ["spring", "autumn"], do: raise(Hawk.InputError, "term must be spring or autumn")
+    dynamic([root: course], course.term == ^term)
+  end
+end
+```
+
+An `ArgumentError` raised in a filter handler, for example by
+`String.to_integer/1`, also answers `400`. Everywhere else in your code it is a
+bug: Hawk lets it through as a server error and does not show its message.
+
 ### Internal filters
 
 Some Reader filters exist only for policy scopes, queries, or server code, such

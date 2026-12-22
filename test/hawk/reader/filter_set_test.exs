@@ -122,7 +122,7 @@ defmodule Hawk.Reader.FilterSetTest do
 
     assert Enum.map(results, & &1.id) == [student.id]
 
-    assert_raise ArgumentError, ~r/operator :in is not supported for student_id/, fn ->
+    assert_raise Hawk.InputError, ~r/operator :in is not supported for student_id/, fn ->
       Videdal.Student
       |> from(as: :root)
       |> StudentIdentityFilters.apply_to(%{student_id: {:in, [student.id]}})

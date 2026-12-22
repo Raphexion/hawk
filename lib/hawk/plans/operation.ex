@@ -161,11 +161,11 @@ defmodule Hawk.Plans.Operation do
     end
   end
 
-  # The request parser reports contract violations as ArgumentError.
+  # The request parser reports contract violations as InputError.
   defp contract(fun) do
     {:ok, fun.()}
   rescue
-    error in ArgumentError -> {:invalid, Exception.message(error)}
+    error in Hawk.InputError -> {:invalid, Exception.message(error)}
   end
 
   defp object(op, key) do

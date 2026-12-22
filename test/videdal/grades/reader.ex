@@ -70,9 +70,9 @@ defmodule Videdal.Grades.Reader do
   defp integer!(value) when is_binary(value) do
     case Integer.parse(value) do
       {integer, ""} -> integer
-      _invalid -> raise ArgumentError, "score range bounds must be integers"
+      _invalid -> raise Hawk.InputError, "score range bounds must be integers"
     end
   end
 
-  defp integer!(_value), do: raise(ArgumentError, "score range bounds must be integers")
+  defp integer!(_value), do: raise(Hawk.InputError, "score range bounds must be integers")
 end

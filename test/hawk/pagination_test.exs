@@ -93,7 +93,7 @@ defmodule Hawk.PaginationTest do
 
     assert length(results) == 3
 
-    assert_raise ArgumentError, ~r/page size 6 exceeds maximum 5/, fn ->
+    assert_raise Hawk.InputError, ~r/page size 6 exceeds maximum 5/, fn ->
       CustomReader.all(authority: Authority.system(), page: %{size: 6})
     end
   end
@@ -105,7 +105,7 @@ defmodule Hawk.PaginationTest do
   end
 
   test "reader rejects page sizes above the configured maximum" do
-    assert_raise ArgumentError, ~r/page size 51 exceeds maximum 50/, fn ->
+    assert_raise Hawk.InputError, ~r/page size 51 exceeds maximum 50/, fn ->
       Courses.all(authority: Authority.system(), page: %{size: 51})
     end
   end
@@ -124,7 +124,7 @@ defmodule Hawk.PaginationTest do
     assert first.has_more?
     assert is_binary(first.next_cursor)
 
-    assert_raise ArgumentError, ~r/invalid or stale/, fn ->
+    assert_raise Hawk.InputError, ~r/invalid or stale/, fn ->
       Courses.page(
         authority: Authority.system(),
         sort: [asc: :title],
@@ -209,13 +209,13 @@ defmodule Hawk.PaginationTest do
   end
 
   test "reader rejects mixing offset and cursor pagination" do
-    assert_raise ArgumentError, ~r/cannot be combined/, fn ->
+    assert_raise Hawk.InputError, ~r/cannot be combined/, fn ->
       Courses.page(authority: Authority.system(), page: %{number: 2, size: 2, after: "opaque"})
     end
   end
 
   test "JSON:API request options reject invalid page total values" do
-    assert_raise ArgumentError, ~r/page\[total\] must be a boolean/, fn ->
+    assert_raise Hawk.InputError, ~r/page\[total\] must be a boolean/, fn ->
       Hawk.JsonApi.Request.request_options(%{"page" => %{"total" => "sometimes"}})
     end
   end
