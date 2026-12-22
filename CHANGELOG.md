@@ -107,6 +107,19 @@ A controller or `hawk_query` route that is not `public: true` used to crash with
   `www-authenticate` header.
 - **Check:** request the endpoint without credentials.
 
+#### 6. LiveView fields can be blank for a filtered related record
+
+A field such as `source: [:teacher, :name]` is now `nil` when the role can read
+teachers but not this one, for example because it is soft-deleted. The page used to
+crash. It still raises when the role can read no teachers at all.
+
+- **Find:** `grep -rn 'source: \[' lib`, then the `format:` functions of those
+  fields and templates that read the association directly, such as
+  `course.teacher.name`.
+- **Change:** handle `nil`, for example `course.teacher && course.teacher.name`.
+  Delete any workaround that kept such rows out of the index.
+- **Check:** soft-delete a related record and open the index.
+
 #### Also check: handwritten ownership rules
 
 Nothing fails here, but the bug fixed in `owned_by:` (see Security) is easy to
@@ -158,6 +171,8 @@ take over a record by setting the owner to themselves. Compare the stored
   policy and an adapter's `operations/1` now restrict it, as they do routes.
 - A plan step that runs a failing two-phase action returns
   `{:failed_step, step, reason}` instead of raising.
+- LiveView indexes and pages no longer crash when one row's related record is
+  soft-deleted or out of the role's scope; the field is blank.
 - A JSON:API request without an authority answers `401` instead of crashing,
   unless the endpoint is public.
 - Writer `cast` reports malformed `:binary_id` values as validation errors.

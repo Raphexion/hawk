@@ -80,11 +80,12 @@ so there is no runtime `preloads:` option to keep in sync; the caller-supplied
 A single-element path (`field(:students, source: [:students])`) declares a
 whole association to preload and display (typically a collection the template
 iterates). After loading, Hawk verifies declared source-path associations are
-actually available before rendering. If a policy-aware preload filters out a
-`belongs_to` association whose foreign key is set, Hawk raises a targeted
-LiveView error that names the field, source path, associated resource, and role
-instead of letting the template fail later with `Ecto.Association.NotLoaded` or
-`nil`.
+actually available before rendering. If the role can never read the associated
+resource, Hawk raises a targeted LiveView error that names the field, source
+path, associated resource, and role. If the role can read that resource but not
+this record, because it is soft-deleted or outside the role's scope, the field is
+blank: `field_value/2` passes `nil` to the field's `:format` function, and a
+template that reads the association directly must handle `nil`.
 
 A deeper path whose leaf is an association
 (`field(:grades, source: [:grades, :student])`) produces a nested preload

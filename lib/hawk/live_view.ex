@@ -789,7 +789,8 @@ defmodule Hawk.LiveView do
           association
         )
 
-      is_nil(value) and expected_association?(record, association) ->
+      is_nil(value) and expected_association?(record, association) and
+          not readable_association?(model, association, authority) ->
         raise_source_path_error!(
           "association #{inspect(association.field)} on #{inspect(model)} was nil even though its foreign key is set",
           path,
@@ -811,6 +812,19 @@ defmodule Hawk.LiveView do
 
   defp expected_association?(_record, %{cardinality: :many}), do: true
   defp expected_association?(_record, _association), do: false
+
+  # A role that can read some related records may still not see this one: it can
+  # be soft-deleted or out of scope. That is data, so the field is blank. A role
+  # that can read none of them has a page that can never work, so that raises.
+  defp readable_association?(model, association, authority) do
+    with true <- function_exported?(model, :__hawk_association_reader__, 1),
+         {:ok, reader} <- model.__hawk_association_reader__(association.field),
+         true <- Code.ensure_loaded?(reader) and function_exported?(reader, :read_filter, 1) do
+      reader.read_filter(authority) != :none
+    else
+      _no_reader -> false
+    end
+  end
 
   defp raise_source_path_error!(reason, path, field, resource, authority, surface, association) do
     related_resource = Hawk.Resource.Convention.resource_module(association.related)

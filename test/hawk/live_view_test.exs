@@ -1,3 +1,79 @@
+defmodule Hawk.LiveViewTest.StudentGrades.Policy do
+  @moduledoc false
+
+  use Hawk.Policy
+
+  read do
+    role(:system, :all)
+  end
+
+  write(:never)
+end
+
+defmodule Hawk.LiveViewTest.StudentGrades.Reader do
+  @moduledoc false
+
+  use Hawk.Reader.Resource, repo: Videdal.Repo, schema: Videdal.Grade
+
+  filter(:id)
+  preload(:student)
+end
+
+defmodule Hawk.LiveViewTest.StudentGrades.Writer do
+  @moduledoc false
+
+  use Hawk.Writer.Resource,
+    model: Videdal.Grade,
+    repo: Videdal.Repo,
+    policy: Hawk.LiveViewTest.StudentGrades.Policy
+
+  create do
+    cast([:score])
+  end
+
+  update do
+    cast([:score])
+  end
+
+  delete(:default)
+end
+
+defmodule Hawk.LiveViewTest.StudentGrades.LiveView do
+  @moduledoc false
+
+  use Hawk.LiveView.Resource
+
+  as(:grade)
+  plural_as(:grades)
+
+  index do
+    table do
+      column(:score)
+      column(:student_name, source: [:student, :name])
+    end
+  end
+
+  show do
+    field(:student_name, source: [:student, :name])
+  end
+end
+
+defmodule Hawk.LiveViewTest.StudentGrades do
+  @moduledoc false
+
+  use Hawk.Resource,
+    model: Videdal.Grade,
+    json_api: false
+end
+
+defmodule Hawk.LiveViewTest.GradesLive do
+  @moduledoc false
+
+  use Hawk.LiveView,
+    resource: Hawk.LiveViewTest.StudentGrades,
+    as: :grade
+end
+
 defmodule Hawk.LiveViewTest.CourseIndexLive do
   @moduledoc false
 
@@ -105,6 +181,36 @@ defmodule Hawk.LiveViewTest do
     assert_raise ArgumentError,
                  ~r/Hawk\.LiveView could not resolve index field :teacher_name .*filtered the association for role :parent/,
                  fn -> CourseIndexLive.assign_index(socket(), authority) end
+  end
+
+  test "assign_index leaves a field blank when only this related record is filtered" do
+    school = insert(:school)
+    # The teacher moved to another school, so the school admin cannot read them.
+    teacher = insert(:teacher)
+    insert(:course, school_id: school.id, teacher_id: teacher.id, title: "Math")
+
+    socket = CourseIndexLive.assign_index(socket(), school_admin(school))
+
+    assert [%{title: "Math", teacher: nil} = course] = socket.assigns.courses
+    field = Enum.find(socket.assigns.hawk_table, &(&1.name == :teacher_name))
+    assert Hawk.LiveView.field_value(course, field) == nil
+  end
+
+  test "index and show leave a field blank when the related record is soft-deleted" do
+    alias Hawk.LiveViewTest.GradesLive
+
+    kept = insert(:student, name: "Ada")
+    removed = insert(:student, name: "Bo", deleted_at: DateTime.utc_now(:second))
+    grade = insert(:grade, student_id: removed.id)
+    insert(:grade, student_id: kept.id)
+
+    socket = GradesLive.assign_index(socket(), Authority.system())
+    field = Enum.find(socket.assigns.hawk_table, &(&1.name == :student_name))
+    names = Enum.map(socket.assigns.grades, &Hawk.LiveView.field_value(&1, field))
+    assert Enum.sort(names) == Enum.sort(["Ada", nil])
+
+    socket = GradesLive.assign_show(socket(), Authority.system(), grade.id)
+    assert socket.assigns.grade.student == nil
   end
 
   test "assign_index applies declared LiveView filters as reader narrowing" do
