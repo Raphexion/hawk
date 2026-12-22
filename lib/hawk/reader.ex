@@ -37,9 +37,9 @@ defmodule Hawk.Reader do
   Fetches all records for a reader config and options.
   """
   @spec all(config(), keyword() | map()) :: [struct()]
-  def all(config, opts) do
-    opts = normalize_options(opts)
+  def all(config, opts), do: traced(config, :all, opts, &do_all(config, &1))
 
+  defp do_all(config, opts) do
     Preloader.validate_preloads!(
       opts.preloads,
       Map.get(config, :preload_keys, []),
@@ -69,8 +69,9 @@ defmodule Hawk.Reader do
   and an opaque forward `next_cursor`.
   """
   @spec page(config(), keyword() | map()) :: Page.t()
-  def page(config, opts) do
-    opts = normalize_options(opts)
+  def page(config, opts), do: traced(config, :page, opts, &do_page(config, &1))
+
+  defp do_page(config, opts) do
     page = normalized_page(config, opts.page)
     size = Map.get(page, :size)
     sort = effective_sort(config, opts.sort)
@@ -90,7 +91,7 @@ defmodule Hawk.Reader do
               |> config.repo.all()
               |> load_source_results(config)
 
-            {results, count(config, opts)}
+            {results, do_count(config, opts)}
         end
       else
         results =
@@ -140,7 +141,7 @@ defmodule Hawk.Reader do
 
   defp counted_page_results(query, config, opts) do
     case run_counted_page_query(query, config) do
-      {results, nil} -> {results, count(config, opts)}
+      {results, nil} -> {results, do_count(config, opts)}
       counted -> counted
     end
   end
@@ -149,9 +150,9 @@ defmodule Hawk.Reader do
   Fetches exactly one record, returning `:not_found` when none exists.
   """
   @spec one(config(), keyword() | map()) :: {:ok, struct()} | :not_found
-  def one(config, opts) do
-    opts = normalize_options(opts)
+  def one(config, opts), do: traced(config, :one, opts, &do_one(config, &1))
 
+  defp do_one(config, opts) do
     Preloader.validate_preloads!(
       opts.preloads,
       Map.get(config, :preload_keys, []),
@@ -192,8 +193,33 @@ defmodule Hawk.Reader do
   Counts records for the authorized, unpaginated reader query.
   """
   @spec count(config(), keyword() | map()) :: non_neg_integer()
-  def count(config, opts) do
+  def count(config, opts), do: traced(config, :count, opts, &do_count(config, &1))
+
+  # Reports the names of what was asked for, never the values.
+  defp traced(config, operation, opts, fun) do
     opts = normalize_options(opts)
+
+    metadata = %{
+      reader: Map.get(config, :reader),
+      model: config.schema,
+      operation: operation,
+      filters: opts.filter |> Filter.keys() |> Enum.sort(),
+      includes: Enum.map(opts.preloads, &preload_name/1)
+    }
+
+    Hawk.Telemetry.span(:read, opts.authority, metadata, fn -> fun.(opts) end, &describe_read/1)
+  end
+
+  defp preload_name({name, _nested}), do: name
+  defp preload_name(name), do: name
+
+  defp describe_read(:not_found), do: {%{count: 0}, %{result: :not_found}}
+  defp describe_read({:ok, _model}), do: {%{count: 1}, %{result: :ok}}
+  defp describe_read(%Page{entries: entries}), do: {%{count: length(entries)}, %{result: :ok}}
+  defp describe_read(models) when is_list(models), do: {%{count: length(models)}, %{result: :ok}}
+  defp describe_read(count) when is_integer(count), do: {%{count: count}, %{result: :ok}}
+
+  defp do_count(config, opts) do
     authority = Map.fetch!(opts, :authority)
     caller_filter = Map.fetch!(opts, :filter)
     validate_sort_keys!(config, Map.get(opts, :sort, []))

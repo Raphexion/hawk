@@ -177,7 +177,7 @@ defmodule Hawk.Resource do
       unquote(quote_introspection(modules, runtime_modules))
       unquote(quote_reader_delegates(modules.reader))
       unquote(quote_json_api_delegates(modules))
-      unquote(quote_writer_delegates(modules.writer))
+      unquote(quote_writer_delegates(modules))
       unquote(quote_action_dispatch(caller))
     end
   end
@@ -354,26 +354,38 @@ defmodule Hawk.Resource do
     end
   end
 
-  defp quote_writer_delegates(writer) do
+  defp quote_writer_delegates(%{writer: writer, model: model}) do
     form_delegates = quote_writer_form_delegates(writer)
 
     quote do
       @spec create(map(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
-      def create(attrs, authority), do: unquote(writer).create(attrs, authority)
+      def create(attrs, authority),
+        do: hawk_write(:create, authority, fn -> unquote(writer).create(attrs, authority) end)
 
       @spec update(struct(), map(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
-      def update(model, attrs, authority), do: unquote(writer).update(model, attrs, authority)
+      def update(model, attrs, authority),
+        do: hawk_write(:update, authority, fn -> unquote(writer).update(model, attrs, authority) end)
 
       @spec delete(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
-      def delete(model, authority), do: unquote(writer).delete(model, authority)
+      def delete(model, authority),
+        do: hawk_write(:delete, authority, fn -> unquote(writer).delete(model, authority) end)
 
       @spec restore(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
-      def restore(model, authority),
-        do: Hawk.Resource.call_writer_mutation(unquote(writer), :restore, [model, authority])
+      def restore(model, authority) do
+        hawk_write(:restore, authority, fn ->
+          Hawk.Resource.call_writer_mutation(unquote(writer), :restore, [model, authority])
+        end)
+      end
 
       @spec hard_delete(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
-      def hard_delete(model, authority),
-        do: Hawk.Resource.call_writer_mutation(unquote(writer), :hard_delete, [model, authority])
+      def hard_delete(model, authority) do
+        hawk_write(:hard_delete, authority, fn ->
+          Hawk.Resource.call_writer_mutation(unquote(writer), :hard_delete, [model, authority])
+        end)
+      end
+
+      defp hawk_write(operation, authority, fun),
+        do: Hawk.Telemetry.write(__MODULE__, unquote(model), operation, authority, fun)
 
       unquote(form_delegates)
     end

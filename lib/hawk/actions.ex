@@ -140,6 +140,26 @@ defmodule Hawk.Actions do
   """
   def dispatch(resource, action_name, model, params, authority)
       when is_atom(resource) and is_binary(action_name) and is_struct(model) do
+    metadata = %{
+      resource: resource,
+      model: model.__struct__,
+      operation: :run,
+      # An undeclared name is whatever the client sent.
+      action: if(Map.has_key?(all_actions(resource), action_name), do: action_name)
+    }
+
+    Hawk.Telemetry.span(
+      :action,
+      authority,
+      metadata,
+      fn -> do_dispatch(resource, action_name, model, params, authority) end,
+      &{%{}, Hawk.Telemetry.outcome(&1)}
+    )
+  end
+
+  def dispatch(_resource, _action_name, _model, _params, _authority), do: :unknown_action
+
+  defp do_dispatch(resource, action_name, model, params, authority) do
     if lifecycle_action?(resource, action_name) do
       case action_name do
         "restore" -> resource.restore(model, authority)
@@ -150,8 +170,6 @@ defmodule Hawk.Actions do
       dispatch_custom(resource, action_name, model, params, authority)
     end
   end
-
-  def dispatch(_resource, _action_name, _model, _params, _authority), do: :unknown_action
 
   defp dispatch_custom(resource, action_name, model, params, authority) do
     actions_module = actions_module(resource)

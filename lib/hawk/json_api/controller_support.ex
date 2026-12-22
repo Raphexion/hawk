@@ -6,6 +6,20 @@ defmodule Hawk.JsonApi.ControllerSupport do
   @json_api_parameters ["ext", "profile"]
   @accept_parameters ["ext", "profile", "q"]
 
+  @doc false
+  # `trace` names the request for `Hawk.Telemetry`.
+  def request(conn, %{public?: public?} = trace, fun, opts \\ []) do
+    authority = conn.assigns[:hawk_authority] || if(public?, do: Hawk.Authority.public())
+
+    Hawk.Telemetry.span(
+      :request,
+      authority,
+      Map.delete(trace, :public?),
+      fn -> with_error_boundary(conn, fun, opts) end,
+      &{%{}, %{status: &1.status, result: Hawk.Telemetry.status_result(&1.status)}}
+    )
+  end
+
   def with_error_boundary(conn, fun, opts \\ []) when is_function(fun, 0) do
     Request.validate_query_parameter_names!(conn.query_string, Keyword.get(opts, :extra_query_parameters, []))
 

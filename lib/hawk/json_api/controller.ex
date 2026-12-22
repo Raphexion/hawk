@@ -169,7 +169,9 @@ defmodule Hawk.JsonApi.Controller do
 
   @doc false
   def index(conn, resource, model, reader, params, public? \\ false) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: model, operation: :index, public?: public?}
+
+    ControllerSupport.request(conn, trace, fn ->
       authority = authority!(conn, public?)
       presentation = ControllerSupport.presentation(conn, resource)
       fields = Request.sparse_fieldsets(params)
@@ -217,7 +219,9 @@ defmodule Hawk.JsonApi.Controller do
   end
 
   defp do_show(conn, resource, model, id, params, public?) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: model, operation: :show, public?: public?}
+
+    ControllerSupport.request(conn, trace, fn ->
       authority = authority!(conn, public?)
       presentation = ControllerSupport.presentation(conn, resource)
       context = request_context(conn)
@@ -287,7 +291,9 @@ defmodule Hawk.JsonApi.Controller do
 
   @doc false
   def create(conn, resource, model, params, public? \\ false) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: model, operation: :create, public?: public?}
+
+    ControllerSupport.request(conn, trace, fn ->
       authority = authority!(conn, public?)
       presentation = ControllerSupport.presentation(conn, resource)
 
@@ -306,7 +312,9 @@ defmodule Hawk.JsonApi.Controller do
   end
 
   defp do_update(conn, resource, model, id, params, public?) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: model, operation: :update, public?: public?}
+
+    ControllerSupport.request(conn, trace, fn ->
       authority = authority!(conn, public?)
       presentation = ControllerSupport.presentation(conn, resource)
       context = request_context(conn)
@@ -335,7 +343,9 @@ defmodule Hawk.JsonApi.Controller do
   end
 
   defp do_delete(conn, resource, id, public?) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: resource.__hawk_resource__(:model), operation: :delete, public?: public?}
+
+    ControllerSupport.request(conn, trace, fn ->
       authority = authority!(conn, public?)
       context = request_context(conn)
       identity = Hawk.JsonApi.Schema.identity_for_facade(resource)
@@ -394,7 +404,6 @@ defmodule Hawk.JsonApi.Controller do
 
   defp maybe_put_total_count(document_opts, _resource, _opts, _result), do: document_opts
 
-  defp with_error_boundary(conn, fun), do: ControllerSupport.with_error_boundary(conn, fun)
   defp authority!(conn, public?), do: ControllerSupport.authority!(conn, public?)
   defp request_context(conn), do: ControllerSupport.request_context(conn)
   defp json(conn, status, body), do: ControllerSupport.json(conn, status, body)

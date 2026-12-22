@@ -12,8 +12,11 @@ defmodule Hawk.JsonApi.QueryController do
     query = Map.fetch!(conn.private, :hawk_query)
     public? = Map.get(conn.private, :hawk_public?, false)
 
-    ControllerSupport.with_error_boundary(
+    source = Hawk.Query.metadata(query).source
+
+    ControllerSupport.request(
       conn,
+      %{resource: source, model: source.__hawk_resource__(:model), operation: :query, public?: public?},
       fn ->
         metadata = Hawk.Query.metadata(query)
         source = metadata.source

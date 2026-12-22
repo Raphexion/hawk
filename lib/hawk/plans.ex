@@ -138,7 +138,15 @@ defmodule Hawk.Plans do
   """
   @spec run(Plan.t(), Authority.t(), String.t()) ::
           {:ok, map()} | {:error, atom(), term(), map()}
-  def run(%Plan{} = plan, %Authority{} = reviewer_authority, fingerprint) when is_binary(fingerprint) do
+  def run(%Plan{} = plan, %Authority{} = reviewer_authority, fingerprint) when is_binary(fingerprint),
+    do: traced(:run, plan, reviewer_authority, fn -> do_run(plan, reviewer_authority, fingerprint) end)
+
+  defp traced(operation, plan, authority, fun) do
+    metadata = %{operation: operation, steps: length(plan.ops)}
+    Hawk.Telemetry.span(:plan, authority, metadata, fun, &{%{}, Hawk.Telemetry.outcome(&1)})
+  end
+
+  defp do_run(plan, reviewer_authority, fingerprint) do
     with {:ok, multi} <- setup(plan, reviewer_authority) do
       approved = Multi.run(multi, :approval, fn _results -> check_approval(multi, fingerprint) end)
 
@@ -165,7 +173,10 @@ defmodule Hawk.Plans do
   """
   @spec preview(Plan.t(), Authority.t()) ::
           {:ok, %{results: map(), fingerprint: String.t()}} | {:error, atom(), term(), map()}
-  def preview(%Plan{} = plan, %Authority{} = reviewer_authority) do
+  def preview(%Plan{} = plan, %Authority{} = reviewer_authority),
+    do: traced(:preview, plan, reviewer_authority, fn -> do_preview(plan, reviewer_authority) end)
+
+  defp do_preview(plan, reviewer_authority) do
     with {:ok, multi} <- setup(plan, reviewer_authority) do
       {result, writes} =
         RepositoryBoundary.capture_writes(fn -> preview_execute(multi, resolve_repo(multi)) end)

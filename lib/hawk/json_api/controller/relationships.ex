@@ -5,7 +5,7 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   # policies remain separate authorization boundaries, including for counts.
   import Hawk.JsonApi.ControllerSupport,
     only: [
-      with_error_boundary: 2,
+      request: 3,
       authority!: 2,
       request_context: 1,
       json: 3,
@@ -29,7 +29,9 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   end
 
   defp do_relationship(conn, resource, model, reader, id, relationship_name, params, public?) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: model, operation: :relationship, public?: public?}
+
+    request(conn, trace, fn ->
       authority = authority!(conn, public?)
       reject_cursor!(params)
       presentation = ControllerSupport.presentation(conn, resource)
@@ -64,7 +66,9 @@ defmodule Hawk.JsonApi.Controller.Relationships do
   end
 
   defp do_related(conn, resource, model, reader, id, relationship_name, params, public?) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: model, operation: :related, public?: public?}
+
+    request(conn, trace, fn ->
       authority = authority!(conn, public?)
       reject_cursor!(params)
       presentation = ControllerSupport.presentation(conn, resource)

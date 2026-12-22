@@ -116,6 +116,7 @@ defmodule Hawk.MixProject do
           Hawk.Query.Validation,
           Hawk.ResourceContract
         ],
+        Observability: [Hawk.Telemetry, Hawk.OpenTelemetry],
         "Test helpers": [
           Hawk.ResourceContractCase,
           Hawk.JsonApiControllerCase,
@@ -163,6 +164,10 @@ defmodule Hawk.MixProject do
       # columns. Host applications opt in by depending on geo_postgis too.
       {:geo_postgis, "~> 3.7", optional: true},
       {:telemetry, "~> 1.0"},
+      # Optional: Hawk.OpenTelemetry turns Hawk's events into spans. Host
+      # applications opt in, and choose the SDK, exporter and sampling.
+      {:opentelemetry_api, "~> 1.4", optional: true},
+      {:opentelemetry, "~> 1.5", only: :test},
       # Phoenix is a required dependency: Hawk generates JSON:API controllers and
       # LiveView helpers that call Phoenix/Plug directly. Host applications still
       # own their Repo, authentication, and supervision tree.

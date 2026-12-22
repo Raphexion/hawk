@@ -4,7 +4,7 @@ defmodule Hawk.JsonApi.Controller.Actions do
   # Adapts custom and lifecycle actions to HTTP. Domain execution stays in
   # Hawk.Actions and application handlers; this module owns dry-run responses.
   import Hawk.JsonApi.ControllerSupport,
-    only: [with_error_boundary: 2, authority!: 2, request_context: 1, json: 3, not_found: 1, respond: 5]
+    only: [request: 3, authority!: 2, request_context: 1, json: 3, not_found: 1, respond: 5]
 
   alias Hawk.JsonApi.{ControllerSupport, Request}
 
@@ -13,7 +13,9 @@ defmodule Hawk.JsonApi.Controller.Actions do
   end
 
   defp do_action(conn, resource, id, action_name, params, public?) do
-    with_error_boundary(conn, fn ->
+    trace = %{resource: resource, model: resource.__hawk_resource__(:model), operation: :action, public?: public?}
+
+    request(conn, trace, fn ->
       Request.validate_action_document!(params)
       authority = authority!(conn, public?)
       context = request_context(conn)

@@ -205,7 +205,7 @@ For scaffolding an existing schema, use
 | [Real-time updates](guides/real-time.md) | PubSub, refresh, transaction boundaries, tenant isolation |
 | [OpenAPI](guides/openapi.md) | Specification generation, supported operations, request/response contracts |
 | [Queries and actions](guides/queries-and-actions.md) | Derived collections, custom actions, multi-step mutations, plans |
-| [Development and testing](guides/development.md) | Generators, validation, contract tests, telemetry, formatting |
+| [Development and testing](guides/development.md) | Generators, validation, contract tests, tracing, formatting |
 | [Contributing](guides/contributing.md) | Changelog policy, compile-time contracts, runtime metadata lookup |
 
 Further explanations: [understanding `preserves_roots`](guides/preserves-roots.md)

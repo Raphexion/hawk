@@ -2,13 +2,49 @@
 
 [Back to Hawk](../README.md#guides)
 
-## Telemetry
+## Tracing
 
-Hawk does not emit its own controller telemetry. Generated JSON:API controllers
-run behind standard Phoenix endpoints, so request-level latency and status come
-from Phoenix's built-in `[:phoenix, :endpoint, :start/:stop]` and
-`[:phoenix, :router_dispatch, :start/:stop]` events. Attach `Telemetry.Metrics`
-to those the same way you would for any Phoenix controller.
+Hawk reports what it does through `:telemetry`: every JSON:API request, read, write,
+action and plan, with its duration, role and result. A refused write also says
+whether the policy or a referenced record caused it. The events are listed in
+`Hawk.Telemetry`. They carry names, never values, so they are safe to send to a
+tracing service.
+
+To see them as traces in production, install OpenTelemetry in your application and
+turn on Hawk's spans when it starts:
+
+```elixir
+# mix.exs
+{:opentelemetry_api, "~> 1.4"},
+{:opentelemetry, "~> 1.5"},
+{:opentelemetry_exporter, "~> 1.8"}
+
+# application.ex, first in start/2
+Hawk.OpenTelemetry.setup()
+```
+
+```text
+hawk.request MyApp.Grade update        hawk.role=teacher  status 403
+├─ hawk.read MyApp.Grade one           hawk.result=ok
+└─ hawk.write MyApp.Grade update       hawk.result=not_authorized  hawk.denied_by=policy
+```
+
+Add the OpenTelemetry instrumentation for your web server and for Ecto to get the
+HTTP request above these spans and the SQL queries below them. Where traces are
+sent, how many are kept, and for how long is your application's configuration.
+
+Useful questions to start with: which `hawk.model` and `hawk.operation` are slow,
+which `hawk.role` gets `not_authorized`, and which requests end as `invalid`.
+
+Traces can be sampled or lost. They are not an audit log: for a record of who
+changed what, use the writer's `:audit` hook, which runs in the write's transaction.
+
+For metrics without OpenTelemetry, attach to the events directly:
+
+```elixir
+summary("hawk.request.stop.duration", unit: {:native, :millisecond}, tags: [:model, :operation]),
+counter("hawk.write.stop.duration", tags: [:model, :operation, :result])
+```
 
 ## Generators and validation
 

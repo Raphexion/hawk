@@ -187,6 +187,12 @@ updating it to belong to themselves.
 
 ### Added
 
+- Hawk emits `:telemetry` events for JSON:API requests, reads, writes, actions and
+  plans, with their duration, role and result, and why a write was denied. They
+  never carry values. See `Hawk.Telemetry`. Event names and metadata may still
+  change until an application has used them in production.
+- `Hawk.OpenTelemetry.setup/0` turns those events into spans. OpenTelemetry is an
+  optional dependency. See "Tracing" in `guides/development.md`.
 - Policies accept scoped write rules: `write do role(:teacher, scopes: [...]) end`
   uses the same reader filters as `read do`, including filters that join other
   tables. The row must be in scope both as stored and as the write would leave
