@@ -167,6 +167,19 @@ defmodule Hawk.Writer do
     RelationshipAuthorization.authorize(context, relationships, repo)
   end
 
+  @doc false
+  # Runs the validators only for an authorized write. They may also set values,
+  # and what they set must be authorized as well.
+  def authorize_before(%MutationContext{} = context, authorize, validators)
+      when is_function(authorize, 1) and is_function(validators, 1) do
+    authorized = authorize.(context)
+    validated = validators.(authorized)
+
+    if validated.changeset.changes == authorized.changeset.changes,
+      do: validated,
+      else: authorize.(validated)
+  end
+
   @doc """
   Normalizes changed string fields with the default string normalizer.
   """

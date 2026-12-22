@@ -142,6 +142,27 @@ including one from a bug in your own code. Now only `Hawk.InputError` becomes a
 - **Check:** `mix test`. Then watch error reports after deploying: a new `500` is a
   bug that used to be reported to the client as its own mistake.
 
+#### 8. Writers check permission before custom validators
+
+In a `create do` or `update do` block, the write policy and
+`authorize_relationships/1` used to run after every other step. They now run just
+before the first `validate` or `validate_changeset`, and once more if validators
+changed any values. A caller who sends invalid values for a write they may not make
+gets a denial (`403`) instead of validation errors (`422`).
+
+- **Find:** `grep -rnE '^ +validate(_changeset)?\(' lib`, then in each block look for
+  1. a validator that sets a field the policy or `authorize_relationships/1` needs,
+     such as the owner;
+  2. a `validate_required` for such a field placed after a validator.
+- **Change:** for (1), set the field with `defaults/1` before `cast/1`, or keep it out
+  of the caller's hands with a handwritten pipeline. For (2), move
+  `validate_required` above the validators.
+  Handwritten pipelines are not affected, but have the same leak if they call
+  `MutationContext.validate_policy/2` after a validator that queries the database.
+  Those written only to get this order can become `create do` and `update do` blocks.
+- **Check:** `mix test`. For a writer that checks uniqueness, test that a caller
+  without permission gets `:not_authorized` for a duplicate.
+
 #### Also check: handwritten ownership rules
 
 Nothing fails here, not even your tests, but the bug fixed in `owned_by:` (see
@@ -195,6 +216,9 @@ updating it to belong to themselves.
   `:base` error tagged `validation: :authorization`. JSON:API action dry-runs
   answer `403` instead of approving a create or update that commit would reject,
   and LiveView forms show the denial while editing.
+- Writers refuse a forbidden write before running custom validators. Previously the
+  validation errors could tell a caller about records they may not read, such as
+  that a title is taken.
 - A plan commits only if its effects match the ones that were previewed.
   Previously `Hawk.Plans.run/2` executed the plan as it was, even if the plan or
   the data had changed after the review.

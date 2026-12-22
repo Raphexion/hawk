@@ -37,8 +37,8 @@ defmodule Hawk.Writer.Resource do
     * `validate_changeset(&fun/1)` — run a function receiving the changeset.
     * `authorize_relationships([:association, ...])` — authorize references through their readers.
       Entries may also be `{association, ReaderModule}` to override discovery.
-      The check runs after preparation and write-policy validation, regardless
-      of its position in the block. Multiple declarations share one SQL query.
+      The check runs right after the write policy, regardless of its position
+      in the block. Multiple declarations share one SQL query.
       Optional nil identifiers are skipped; use `validate_required` for required
       relationships. Updates check all effective identifiers, including unchanged
       ones. Inaccessible references return `:not_authorized` and invalidate form
@@ -47,6 +47,13 @@ defmodule Hawk.Writer.Resource do
       Foreign-key constraints remain necessary, and eligibility depending on a
       pair of records still needs an application policy or database constraint.
     * `constraint(kind, field, opts)` — declare a DB constraint (see `constraint/3`).
+
+  Steps run in the order you declare them. The write policy and the reference
+  check run just before the first `validate` or `validate_changeset`, or last when
+  there is none. A caller who may not make the write is therefore refused before
+  your validators run, and cannot learn from them, for example, that a private
+  title is taken. Put `cast` and `validate_required` first, so that a missing field
+  is reported as missing. When validators change values, both checks run again.
 
   `delete(:default)` enables the standard hard delete through the policy.
   `soft_delete(:field)` instead generates reversible `delete/2`, `restore/2`,
@@ -169,6 +176,7 @@ defmodule Hawk.Writer.Resource do
     end
   end
 
+  @custom_validators [:validate, :validate_changeset]
   @constraints ~w(unique foreign_key assoc check exclusion)a
 
   @doc """
@@ -397,31 +405,40 @@ defmodule Hawk.Writer.Resource do
     {authorization, preparation} =
       block |> expressions() |> Enum.split_with(&match?({:authorize_relationships, _, _}, &1))
 
-    prepared = quote_pipeline(preparation, initial)
+    relationships =
+      Enum.map(authorization, fn
+        {:authorize_relationships, _, [relationships]} -> relationships
+        step -> raise ArgumentError, "unsupported Hawk writer step #{Macro.to_string(step)}"
+      end)
 
-    checked =
-      quote do
-        unquote(prepared)
-        |> Hawk.MutationContext.validate_policy(&(unquote(policy).unquote(predicate) / 1))
-      end
+    # Custom validators may query private data, so a caller must be allowed to
+    # make this write before they run. Hawk's own steps look only at the input.
+    {input, validators} =
+      Enum.split_while(preparation, &(not match?({step, _, [_]} when step in @custom_validators, &1)))
 
-    # Reference declarations cannot grant write access. Gate the writer first,
-    # and combine all reference declarations into a single authorization query.
-    case authorization do
-      [] ->
-        checked
+    quote do
+      Hawk.Writer.authorize_before(
+        unquote(quote_pipeline(input, initial)),
+        &unquote(quote_authorization(quote(do: &1), relationships, policy, predicate)),
+        fn context -> unquote(quote_pipeline(validators, quote(do: context))) end
+      )
+    end
+  end
 
-      steps ->
-        relationships =
-          Enum.map(steps, fn
-            {:authorize_relationships, _, [relationships]} -> relationships
-            step -> raise ArgumentError, "unsupported Hawk writer step #{Macro.to_string(step)}"
-          end)
+  # Reference declarations cannot grant write access. Gate the writer first, and
+  # combine all reference declarations into a single authorization query.
+  defp quote_authorization(context, [], policy, predicate) do
+    quote do
+      Hawk.MutationContext.validate_policy(unquote(context), fn context ->
+        unquote(policy).unquote(predicate)(context)
+      end)
+    end
+  end
 
-        quote do
-          unquote(checked)
-          |> Hawk.Writer.authorize_relationships(List.flatten(unquote(relationships)), @hawk_writer_repo)
-        end
+  defp quote_authorization(context, relationships, policy, predicate) do
+    quote do
+      unquote(quote_authorization(context, [], policy, predicate))
+      |> Hawk.Writer.authorize_relationships(List.flatten(unquote(relationships)), @hawk_writer_repo)
     end
   end
 

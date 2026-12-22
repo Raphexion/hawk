@@ -482,12 +482,7 @@ defmodule Hawk.LiveViewTest do
   end
 
   test "validate event updates the edit form with live custom validation errors" do
-    course = %Course{
-      id: @course_id,
-      title: "Math",
-      school_id: @school_id,
-      teacher_id: @teacher_id
-    }
+    course = insert(:course, title: "Math")
 
     socket = CourseIndexLive.assign_edit_form(socket(), course, Authority.system())
 
@@ -624,12 +619,7 @@ defmodule Hawk.LiveViewTest do
   end
 
   test "save event keeps edit form with update errors when update is invalid" do
-    course = %Course{
-      id: @course_id,
-      title: "Math",
-      school_id: @school_id,
-      teacher_id: @teacher_id
-    }
+    course = insert(:course, title: "Math")
 
     socket = CourseIndexLive.assign_edit_form(socket(), course, Authority.system())
 

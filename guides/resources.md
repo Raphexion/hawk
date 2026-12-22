@@ -431,6 +431,12 @@ split across multiple steps. Each reader applies its own read policy,
 soft-delete filter, and resource scope. The write policy runs first; denied
 writes and invalid input perform no relationship authorization query.
 
+Both checks run before your own `validate/1` and `validate_changeset/1` steps, so
+a caller who may not make the write learns nothing from a validator that queries
+private data. If a validator changes values, they run again. Declare `cast/1` and
+`validate_required/1` before your validators, so that a missing field is reported
+as missing instead of being refused.
+
 Updates check the effective foreign keys, including unchanged references.
 Optional nil references are skipped; required ones need `validate_required`.
 Missing, inaccessible, and soft-deleted records produce the same authorization
