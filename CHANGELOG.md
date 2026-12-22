@@ -144,11 +144,23 @@ including one from a bug in your own code. Now only `Hawk.InputError` becomes a
 
 #### Also check: handwritten ownership rules
 
-Nothing fails here, but the bug fixed in `owned_by:` (see Security) is easy to
-have in your own policies. Look for `update?/1` functions that compare only
-`Ecto.Changeset.get_field(changeset, :owner_id)` with the authority: a caller can
-take over a record by setting the owner to themselves. Compare the stored
-`context.model` as well, or use a `write do` block.
+Nothing fails here, not even your tests, but the bug fixed in `owned_by:` (see
+Security) is easy to have in your own policies: a caller can take over a record by
+updating it to belong to themselves.
+
+- **Find:** `grep -rn 'def update?' lib`. The bug is there if the function takes the
+  owner or parent id only from the changeset (`get_field`, `fetch_field`), also when
+  it then looks that parent up with `Repo.exists?`.
+- **Change:** if the function checks the same thing as the role's read scopes, replace
+  all the handwritten `create?/1`, `update?/1`, `delete?/1`, `restore?/1` and
+  `hard_delete?/1` with a `write do` block naming those scopes. `:system` may always
+  write and readonly authorities never, so neither needs a rule. First compare the
+  reader's filter with the old query: a filter may be stricter, for example by
+  leaving out deleted owners. Otherwise keep the function and check the stored
+  `context.model` as well.
+- **Check:** for each resource, test that an outsider cannot update a record to point
+  at their own parent, that an owner cannot give one away, and that a move within
+  the caller's scope still works.
 
 ### Added
 
