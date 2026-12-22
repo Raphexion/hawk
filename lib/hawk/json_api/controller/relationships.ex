@@ -3,8 +3,6 @@ defmodule Hawk.JsonApi.Controller.Relationships do
 
   # Owns linkage and related-resource endpoints. Parent reads and related-reader
   # policies remain separate authorization boundaries, including for counts.
-  import Ecto.Query
-
   import Hawk.JsonApi.ControllerSupport,
     only: [
       with_error_boundary: 2,
@@ -227,38 +225,19 @@ defmodule Hawk.JsonApi.Controller.Relationships do
     association = model.__schema__(:association, relationship)
     related_reader = related_reader!(reader, model, relationship)
     related_model = association.related
-    request_opts = related_request_options(params, related_reader, related_model, authority, request.presentation)
-    page = request_opts |> Keyword.get(:page, %{}) |> normalize_related_page(related_reader)
-    sort = Keyword.get(request_opts, :sort, related_default_sort(related_reader))
-    select = related_select(mode, related_model, authority, fields, request.presentation)
+    query = Ecto.assoc(parent, relationship)
 
-    base_query =
-      parent
-      |> Ecto.assoc(relationship)
-      |> from(as: :root)
-      |> related_reader.preload_query(authority)
+    opts =
+      params
+      |> related_request_options(related_reader, related_model, authority, request.presentation)
+      |> Keyword.put(:authority, authority)
+      |> Keyword.put(:context, request_context(request.conn))
+      |> Keyword.put(:select, related_select(mode, related_model, authority, fields, request.presentation))
 
-    query =
-      base_query
-      |> apply_related_select(select)
-      |> apply_related_sort(sort)
-      |> apply_related_offset(page)
-      |> apply_related_limit(page)
+    result = ControllerSupport.client_read(fn -> related_reader.page_from(query, opts) end)
 
-    %{
-      models: ControllerSupport.client_read(fn -> related_reader.repo().all(query) end),
-      page: page,
-      total_count: related_total_count(base_query, related_reader, page)
-    }
+    %{models: result.entries, page: result.page, total_count: result.total_count}
   end
-
-  defp related_total_count(query, reader, %{total: true}) do
-    query
-    |> exclude(:order_by)
-    |> reader.repo().aggregate(:count, :id)
-  end
-
-  defp related_total_count(_query, _reader, _page), do: nil
 
   defp maybe_put_related_total_count(opts, %{total_count: nil}), do: opts
 
@@ -291,82 +270,12 @@ defmodule Hawk.JsonApi.Controller.Relationships do
     end
   end
 
-  defp normalize_related_page(page, reader) do
-    page
-    |> apply_related_default_page_size(reader_default_page_size(reader))
-    |> enforce_related_max_page_size!(reader_max_page_size(reader))
-  end
-
-  defp reader_default_page_size(reader) do
-    if Code.ensure_loaded?(reader) and function_exported?(reader, :default_page_size, 0),
-      do: reader.default_page_size(),
-      else: 100
-  end
-
-  defp reader_max_page_size(reader) do
-    if Code.ensure_loaded?(reader) and function_exported?(reader, :max_page_size, 0),
-      do: reader.max_page_size(),
-      else: 100
-  end
-
-  defp related_default_sort(reader) do
-    if Code.ensure_loaded?(reader) and function_exported?(reader, :default_sort, 0),
-      do: reader.default_sort(),
-      else: [asc: :id]
-  end
-
-  defp apply_related_default_page_size(%{size: nil} = page, default_page_size),
-    do: apply_related_default_page_size(Map.delete(page, :size), default_page_size)
-
-  defp apply_related_default_page_size(page, nil), do: page
-  defp apply_related_default_page_size(%{size: _size} = page, _default_page_size), do: page
-  defp apply_related_default_page_size(page, default_page_size), do: Map.put(page, :size, default_page_size)
-
-  defp enforce_related_max_page_size!(%{size: nil} = page, _max_page_size), do: page
-  defp enforce_related_max_page_size!(page, nil), do: page
-
-  defp enforce_related_max_page_size!(%{size: size} = page, max_page_size)
-       when is_integer(size) and is_integer(max_page_size) and size <= max_page_size,
-       do: page
-
-  defp enforce_related_max_page_size!(%{size: size}, max_page_size) do
-    raise Hawk.InputError, "page size #{inspect(size)} exceeds maximum #{inspect(max_page_size)}"
-  end
-
   defp related_select(:linkage, model, _authority, _fields, _presentation), do: [Schema.identity(model)]
 
   defp related_select(:resource, model, authority, fields, presentation) do
     model
     |> Schema.metadata(presentation)
     |> then(&Schema.select_fields(model, &1, authority, fields, Schema.identity(model)))
-  end
-
-  defp apply_related_select(query, fields), do: select(query, [root: row], struct(row, ^fields))
-
-  defp apply_related_sort(query, sort) do
-    Enum.reduce(sort, query, fn {dir, column}, query ->
-      order_by(query, [root: row], [{^dir, field(row, ^column)}])
-    end)
-  end
-
-  defp apply_related_offset(query, page) when not is_map_key(page, :number), do: query
-  defp apply_related_offset(query, %{number: nil}), do: query
-  defp apply_related_offset(query, %{number: 1}), do: query
-
-  defp apply_related_offset(query, %{number: number, size: size})
-       when is_integer(number) and number > 1 and is_integer(size) and size >= 0 do
-    offset(query, ^((number - 1) * size))
-  end
-
-  defp apply_related_offset(_query, %{number: number}) do
-    raise Hawk.InputError, "page number must be a positive integer, got: #{inspect(number)}"
-  end
-
-  defp apply_related_limit(query, %{size: nil}), do: query
-  defp apply_related_limit(query, %{size: size}) when is_integer(size) and size >= 0, do: limit(query, ^size)
-
-  defp apply_related_limit(_query, %{size: size}) do
-    raise Hawk.InputError, "page size must be a non-negative integer, got: #{inspect(size)}"
   end
 
   defp linkage_document(parent, model, relationship_name, related, presentation) do

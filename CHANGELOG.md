@@ -193,6 +193,9 @@ take over a record by setting the owner to themselves. Compare the stored
   policy and an adapter's `operations/1` now restrict it, as they do routes.
 - A plan step that runs a failing two-phase action returns
   `{:failed_step, step, reason}` instead of raising.
+- Related-collection endpoints, such as `/courses/:id/grades`, page through the
+  related reader itself. Rows with equal sort values no longer repeat or go
+  missing between pages, and totals count by the resource's own identity.
 - JSON:API controllers no longer report bugs in host code as a `400` carrying the
   exception's message, nor cast errors from queries outside the client's read.
 - `filter[title][like]=true` searches for the text "true" instead of crashing.

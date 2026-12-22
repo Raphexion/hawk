@@ -679,6 +679,9 @@ defmodule Hawk.Reader.Resource do
       @spec page(keyword() | map()) :: Hawk.Reader.Page.t()
       def page(opts), do: Hawk.Reader.page(config(), opts)
 
+      @doc false
+      def page_from(query, opts), do: Hawk.Reader.page_from(config(), query, opts)
+
       @spec count(keyword() | map()) :: non_neg_integer()
       def count(opts), do: Hawk.Reader.count(config(), opts)
 

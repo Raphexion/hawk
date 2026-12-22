@@ -127,6 +127,17 @@ defmodule Hawk.Reader do
     }
   end
 
+  @doc false
+  # A page of the rows in `query` instead of the whole table, such as the
+  # children of one record. Everything else is the reader's own.
+  def page_from(config, %Ecto.Query{} = query, opts) do
+    if Map.get(config, :source_query) do
+      raise ArgumentError, "source-backed reader #{inspect(config.reader)} cannot page another query"
+    end
+
+    config |> Map.put(:root_query, from(query, as: :root)) |> page(opts)
+  end
+
   defp counted_page_results(query, config, opts) do
     case run_counted_page_query(query, config) do
       {results, nil} -> {results, count(config, opts)}
@@ -556,6 +567,8 @@ defmodule Hawk.Reader do
     |> apply_rank_scope(config, opts.rank_scope, opts.params, %{authority: authority, context: opts.context})
     |> maybe_deduplicate_roots(config, authority, caller_filter, sort)
   end
+
+  defp source_root_query(%{root_query: query}, _opts), do: query
 
   defp source_root_query(config, opts) do
     case Map.get(config, :source_query) do
