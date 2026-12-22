@@ -72,7 +72,9 @@ resources and queries and reports their counts separately.
 Expose a resource-result Query with Hawk's generated GET adapter. JSON:API
 collection parameters keep their normal names (`filter`, `include`, `fields`,
 `page`); Query-owned domain parameters live under `query[...]`, are checked for
-required declarations, and are passed to `cast_params/1`. The router macro emits
+required declarations, and are passed to `cast_params/1`. Queries use numbered
+pages: follow `meta.page.has_more` with `page[number]`. They emit no
+`next_cursor` and reject `page[after]`. The router macro emits
 the route even if the Query module is not compiled yet; strict validation still
 runs when the Query executes and through `mix hawk.validate`.
 

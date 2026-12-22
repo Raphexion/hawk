@@ -69,7 +69,16 @@ defmodule Hawk.Query do
     metadata
     |> source_opts(opts, source_filter)
     |> then(&apply(metadata.source, operation, [&1]))
+    |> drop_unusable_cursor(metadata)
   end
+
+  # The source Reader emits a cursor whenever cursors are configured, but an
+  # offset query rejects page[after].
+  defp drop_unusable_cursor(%Hawk.Reader.Page{next_cursor: cursor} = page, %{pagination: :offset})
+       when not is_nil(cursor),
+       do: %{page | next_cursor: nil, page: Map.put(page.page, :cursor_unavailable, true)}
+
+  defp drop_unusable_cursor(page, _metadata), do: page
 
   defp prepare(metadata, repo, params, context) do
     if function_exported?(metadata.module, :prepare, 3) do

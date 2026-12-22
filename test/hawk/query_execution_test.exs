@@ -254,6 +254,19 @@ defmodule Hawk.QueryExecutionTest do
     assert id == course.id
   end
 
+  test "offset-only query pages do not offer a cursor" do
+    for title <- ["A", "B"], do: insert(:course, title: title)
+    assert %{next_cursor: cursor} = Videdal.Courses.page(authority: Authority.public(), page: %{size: 1})
+    assert is_binary(cursor)
+
+    page = Videdal.SimilarCourses.page(authority: Authority.public(), page: %{size: 1})
+    assert page.has_more?
+    assert page.next_cursor == nil
+
+    assert %{has_more?: false} =
+             Videdal.SimilarCourses.page(authority: Authority.public(), page: %{size: 1, number: 2})
+  end
+
   test "offset-only query declarations reject cursor pagination explicitly" do
     assert_raise ArgumentError,
                  ~r/Hawk query :similar_courses supports offset pagination only/,

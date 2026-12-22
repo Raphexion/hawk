@@ -173,6 +173,8 @@ take over a record by setting the owner to themselves. Compare the stored
   `{:failed_step, step, reason}` instead of raising.
 - LiveView indexes and pages no longer crash when one row's related record is
   soft-deleted or out of the role's scope; the field is blank.
+- Queries no longer emit a `next_cursor` that they then reject. They use numbered
+  pages; follow `has_more` with `page[number]`.
 - A JSON:API request without an authority answers `401` instead of crashing,
   unless the endpoint is public.
 - Writer `cast` reports malformed `:binary_id` values as validation errors.
