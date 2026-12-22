@@ -53,7 +53,9 @@ defmodule Hawk.Policy do
       write(roles: [:teacher], owned_by: [teacher_id: :teacher_id])
 
   `owned_by` pairs a model/changeset field with an authority scope; all pairs
-  must match for the write to proceed. `:system` always passes; `:readonly`
+  must match for the write to proceed. Except on create, both the stored value
+  and the resulting value must match, so a caller can neither take over
+  another owner's record nor give their own away. `:system` always passes; `:readonly`
   always fails. `write(:never)` disables all mutation (use this for read-only
   resources that still keep a writer for form generation, or to hard-stop).
 
@@ -182,12 +184,20 @@ defmodule Hawk.Policy do
     Enum.all?(ownership, fn {field, scope} ->
       with {:ok, scope_value} <- Hawk.Authority.fetch_scope(context.authority, scope),
            {:ok, field_value} <- mutation_field(context, field) do
-        field_value == scope_value
+        field_value == scope_value and stored_field_matches?(context, field, scope_value)
       else
         _missing -> false
       end
     end)
   end
+
+  # A new record has no stored owner. Every other write must start from a record
+  # the authority already owns; checking only the resulting value would let a
+  # caller claim someone else's record by changing its owner in the same write.
+  defp stored_field_matches?(%Hawk.MutationContext{operation: :create}, _field, _scope_value), do: true
+
+  defp stored_field_matches?(%Hawk.MutationContext{model: model}, field, scope_value),
+    do: Map.fetch(model, field) == {:ok, scope_value}
 
   defp mutation_field(%Hawk.MutationContext{} = context, field) when is_atom(field) do
     case Ecto.Changeset.fetch_field(context.changeset, field) do

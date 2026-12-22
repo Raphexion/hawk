@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   generated param schema (for example an `enum` for array items or
   `maxItems`). The plans spec includes it.
 
+### Security
+
+- Policy `owned_by:` checks the stored owner as well as the resulting one on
+  every write except create. Previously a caller could take over another
+  owner's record by setting the owner field to themselves in the same update.
+
 ### Fixed
 
 - Reader cursors preserve nullable sort values and explicit NULL ordering,

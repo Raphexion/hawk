@@ -171,6 +171,10 @@ are not declared by the reader. For simple ownership-based writes, pass
 write(roles: [:teacher], owned_by: [teacher_id: :teacher_id])
 ```
 
+On update, delete, restore and hard delete, both the stored and the resulting
+value must match. A teacher can neither claim another teacher's record nor hand
+over their own.
+
 Policy matrix tests can use `Hawk.Policy.Assertions` to keep role coverage
 compact:
 

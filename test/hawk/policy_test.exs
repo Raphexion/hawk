@@ -98,11 +98,28 @@ defmodule Hawk.PolicyTest do
         Authority.new(:teacher, teacher_id, scopes: %{teacher_id: teacher_id})
       )
 
-    changed =
+    # The non-owner claims the record by setting its owner to themselves.
+    takeover =
       owned
       |> MutationContext.update(
         %{teacher_id: other_teacher_id},
-        Authority.new(:teacher, teacher_id, scopes: %{teacher_id: other_teacher_id})
+        Authority.new(:teacher, other_teacher_id, scopes: %{teacher_id: other_teacher_id})
+      )
+      |> Hawk.Writer.cast([:teacher_id])
+
+    giveaway =
+      owned
+      |> MutationContext.update(
+        %{teacher_id: other_teacher_id},
+        Authority.new(:teacher, teacher_id, scopes: %{teacher_id: teacher_id})
+      )
+      |> Hawk.Writer.cast([:teacher_id])
+
+    created =
+      %Course{}
+      |> MutationContext.create(
+        %{teacher_id: teacher_id},
+        Authority.new(:teacher, teacher_id, scopes: %{teacher_id: teacher_id})
       )
       |> Hawk.Writer.cast([:teacher_id])
 
@@ -116,7 +133,9 @@ defmodule Hawk.PolicyTest do
       )
 
     assert OwnedPolicy.update?(matching)
-    assert OwnedPolicy.update?(changed)
+    assert OwnedPolicy.create?(created)
+    refute OwnedPolicy.update?(takeover)
+    refute OwnedPolicy.update?(giveaway)
     refute OwnedPolicy.update?(missing_scope)
     refute OwnedPolicy.update?(other)
   end
