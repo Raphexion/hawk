@@ -13,20 +13,28 @@ defmodule Hawk.JsonApi.SchemaMetadataTest do
              attributes: %{
                score: %{
                  doc: "Numeric grade score awarded by the teacher.",
+                 required: [:create],
                  example: 12
                }
              },
              relationships: %{
+               school: %{
+                 doc: "The school where the grade was awarded.",
+                 required: [:create],
+                 example: %{type: "schools", id: Videdal.school_id()}
+               },
                student: %{
                  doc: "The student who received the grade.",
+                 required: [:create],
                  example: %{type: "students", id: "8"}
                },
                course: %{
                  doc: "The course where the grade was awarded.",
+                 required: [:create],
                  example: %{type: "courses", id: "3"}
                }
              },
-             creatable: [:score, :student, :course],
+             creatable: [:score, :school, :student, :course],
              updatable: [:score]
            }
   end

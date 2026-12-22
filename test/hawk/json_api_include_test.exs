@@ -58,6 +58,7 @@ defmodule Hawk.JsonApiIncludeTest do
                id: @grade_id,
                attributes: %{score: 12},
                relationships: %{
+                 school: %{data: nil},
                  student: %{data: nil},
                  course: %{data: %{type: "courses", id: @course_id}}
                }

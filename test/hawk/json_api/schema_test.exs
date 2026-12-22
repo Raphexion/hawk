@@ -122,9 +122,9 @@ defmodule Hawk.JsonApi.SchemaTest do
     end
 
     test "falls back to the field name when it has no external surface" do
-      # school_id is an internal-only column on Grade (no attribute, no relationship).
-      assert Schema.external_pointer(Videdal.Grade, :school_id) ==
-               "/data/attributes/school_id"
+      # deleted_at is an internal-only column on Student (no attribute, no relationship).
+      assert Schema.external_pointer(Videdal.Student, :deleted_at) ==
+               "/data/attributes/deleted_at"
     end
 
     test "accepts a struct or a module" do

@@ -25,6 +25,7 @@ defmodule Videdal.Grades.Reader do
     end
   end
 
+  preload(:school)
   preload(:student)
   preload(:course)
 

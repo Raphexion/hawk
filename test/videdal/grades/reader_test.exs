@@ -22,7 +22,7 @@ defmodule Videdal.Grades.ReaderTest do
              ])
 
     assert Reader.filter_value_types() == %{score_range: :object}
-    assert Reader.preload_keys() == MapSet.new([:student, :course])
+    assert Reader.preload_keys() == MapSet.new([:school, :student, :course])
 
     assert Reader.preload_readers() == %{}
   end
