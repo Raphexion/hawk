@@ -64,6 +64,12 @@ defmodule Hawk.Model do
         end
       end
 
+  ## Ids in traces
+
+  Hawk's traces include a record's primary key and `belongs_to` keys. Use
+  `use Hawk.Model, hide_from_traces: [:id]` to keep some out. Hiding `:id` also
+  hides the foreign keys that point at this model. See `Hawk.Telemetry`.
+
   ## Generated functions
 
     * `__hawk_resource__/0` — the resource module inferred for this schema, used
@@ -80,8 +86,11 @@ defmodule Hawk.Model do
 
   alias Hawk.Resource.Convention
 
-  defmacro __using__(_opts) do
+  defmacro __using__(opts) do
+    hidden = Keyword.get(opts, :hide_from_traces, [])
+
     quote do
+      @hawk_hidden_from_traces unquote(hidden)
       use Ecto.Schema
 
       import Hawk.Model, only: [model: 2, model: 3]
@@ -160,12 +169,30 @@ defmodule Hawk.Model do
     readers = association_metadata(env.module, :hawk_association_readers)
 
     resource = convention_resource(env.module)
+    hidden = Module.get_attribute(env.module, :hawk_hidden_from_traces)
+    validate_hidden!(env.module, hidden)
 
     quote do
+      @doc false
+      def __hawk_hidden_from_traces__, do: unquote(hidden)
+
       def __hawk_resource__, do: unquote(resource)
 
       unquote(quote_fetch_function(:__hawk_association_policy__, policies))
       unquote(quote_fetch_function(:__hawk_association_reader__, readers))
+    end
+  end
+
+  # A misspelled name would leave the id visible without anyone noticing.
+  defp validate_hidden!(module, hidden) do
+    known = module |> Module.get_attribute(:ecto_fields) |> Enum.map(&elem(&1, 0))
+
+    case hidden -- known do
+      [] ->
+        :ok
+
+      unknown ->
+        raise ArgumentError, "#{inspect(module)} hide_from_traces names unknown fields: #{inspect(unknown)}"
     end
   end
 

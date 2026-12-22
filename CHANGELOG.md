@@ -163,6 +163,19 @@ gets a denial (`403`) instead of validation errors (`422`).
 - **Check:** `mix test`. For a writer that checks uniqueness, test that a caller
   without permission gets `:not_authorized` for a duplicate.
 
+#### 9. Every app decides about tracing
+
+Hawk now depends on `opentelemetry_api` and creates spans by default. They go nowhere
+until the app installs an OpenTelemetry SDK.
+
+- **Find:** `mix hawk.validate` fails with "decide whether this application is traced".
+- **Change:** run `mix deps.get`, and add `config :hawk, :tracing, true` to
+  `config/config.exs`. Traces include record ids, the caller's id and `*_id` scopes;
+  to keep some out see "Privacy" in `Hawk.Telemetry`. To use the traces, follow
+  "Tracing" in `guides/development.md`, including the plug that hides the query
+  string from the web server's own span.
+- **Check:** `mix hawk.validate && mix test`.
+
 #### Also check: handwritten ownership rules
 
 Nothing fails here, not even your tests, but the bug fixed in `owned_by:` (see
@@ -187,12 +200,12 @@ updating it to belong to themselves.
 
 ### Added
 
-- Hawk emits `:telemetry` events for JSON:API requests, reads, writes, actions and
-  plans, with their duration, role and result, and why a write was denied. They
-  never carry values. See `Hawk.Telemetry`. Event names and metadata may still
-  change until an application has used them in production.
-- `Hawk.OpenTelemetry.setup/0` turns those events into spans. OpenTelemetry is an
-  optional dependency. See "Tracing" in `guides/development.md`.
+- Hawk traces JSON:API requests, reads, writes, actions and plans, with their
+  duration, role, result and record ids, and why a write was refused. It emits
+  `:telemetry` events (`Hawk.Telemetry`) and OpenTelemetry spans
+  (`Hawk.OpenTelemetry`). Names and metadata may still change until an application
+  has used them in production.
+- `use Hawk.Model, hide_from_traces: [...]` keeps a model's ids out of traces.
 - Policies accept scoped write rules: `write do role(:teacher, scopes: [...]) end`
   uses the same reader filters as `read do`, including filters that join other
   tables. The row must be in scope both as stored and as the write would leave

@@ -44,6 +44,19 @@ defmodule Mix.Tasks.Hawk.ValidateTest do
     assert output =~ "Hawk validation passed for 0 resource(s) and 1 query(ies)."
   end
 
+  test "fails until the application decides about tracing" do
+    on_exit(fn -> Application.put_env(:hawk, :tracing, true) end)
+
+    for {setting, message} <- [{nil, "config :hawk, :tracing, true"}, {[hide: :identity], "must be"}] do
+      Application.put_env(:hawk, :tracing, setting)
+      assert_raise Mix.Error, fn -> Mix.Tasks.Hawk.Validate.run([]) end
+      assert receive_loop([]) =~ message
+    end
+
+    Application.put_env(:hawk, :tracing, false)
+    assert capture_shell(fn -> Mix.Tasks.Hawk.Validate.run([]) end) =~ "Hawk validation passed"
+  end
+
   test "fails for a non-Hawk module" do
     assert_raise Mix.Error, ~r/Hawk validation failed/, fn ->
       capture_shell(fn -> Mix.Tasks.Hawk.Validate.run(["Videdal.Course"]) end)

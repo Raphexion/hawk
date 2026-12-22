@@ -37,21 +37,47 @@ defmodule Hawk.Telemetry do
     * `:invalid` — with `:invalid` on a write or action: the fields with errors.
     * `:status` — on requests, the HTTP status.
 
+  Invalid input raised as `Hawk.InputError` is a `:stop` with the result `:invalid`,
+  not an `:exception`.
+
   A read that finds nothing is `:not_found`, whether the record is missing or the
   read policy hides it: Hawk filters in the query and does not know which.
 
   A write inside a transaction reports what the write itself returned. It may
   still be rolled back with the rest, as every write in a plan preview is.
 
+  Every event can also have:
+
+    * `:ids` — the record's primary key and `belongs_to` keys. A read reports the
+      ids it filtered on when it finds nothing, and a refused write the ids it
+      proposed.
+    * `:identity` and `:scopes` — who called, and the ids that limit their reach.
+
+  A finished request repeats the `:ids`, `:denied_by` and `:invalid` of the work
+  done on its own model, so one event is enough to see what happened.
+
   ## Privacy
 
-  Events carry names, never values: no attributes, filter values, identifiers,
-  scopes or error messages. An `:exception` event has `:kind`, the `:exception`
-  module and a `:stacktrace` without arguments, because messages often quote data.
+  Events carry names and ids, never other values: no attributes, filter values or
+  error messages. An `:exception` event has `:kind`, the `:exception` module and a
+  `:stacktrace` without arguments, because messages often quote data.
 
-  The caller's identity is left out too. To add it as `:identity`:
+  Hawk takes ids from the schema instead of guessing from names: a `payment_id`
+  field that is not a `belongs_to` key is left out. An id must also be an integer or
+  a UUID, so natural keys such as emails stay out. Scopes have no schema, so only
+  those named `*_id` count.
 
-      config :hawk, :trace_identity, true
+  To hide a model's own ids, name them on the model. Hiding `:id` also hides every
+  foreign key that points at it:
+
+      use Hawk.Model, hide_from_traces: [:id]
+
+  In a plain `Ecto.Schema`, a field with `redact: true` is hidden the same way. To
+  hide a name everywhere, or the caller:
+
+      config :hawk, :tracing, hide: [:identity, :scopes, :student_id]
+
+  Ids still point at people. Limit who can read traces and how long they are kept.
 
   ## Example
 
@@ -66,8 +92,11 @@ defmodule Hawk.Telemetry do
 
   alias Ecto.Changeset
   alias Hawk.{Authority, MutationContext}
+  alias Hawk.Telemetry.Ids
 
   @names [:request, :read, :write, :action, :plan]
+  @request {__MODULE__, :request}
+  @client_input {__MODULE__, :client_input}
 
   @doc """
   All events, for `:telemetry.attach_many/4`.
@@ -82,36 +111,73 @@ defmodule Hawk.Telemetry do
     started = System.monotonic_time()
     :telemetry.execute([:hawk, name, :start], %{system_time: System.system_time(), monotonic_time: started}, metadata)
 
+    outer = if name == :request, do: Process.put(@request, %{model: metadata.model})
+
     try do
       fun.()
     catch
       kind, reason ->
-        failure = %{kind: kind, exception: exception(kind, reason), stacktrace: without_arguments(__STACKTRACE__)}
-        finish(name, :exception, started, %{}, Map.merge(metadata, failure))
+        if invalid_input?(reason) do
+          finish(name, :stop, started, %{}, Map.put(metadata, :result, :invalid))
+        else
+          failure = %{kind: kind, exception: exception(kind, reason), stacktrace: without_arguments(__STACKTRACE__)}
+          finish(name, :exception, started, %{}, Map.merge(metadata, failure))
+        end
+
         :erlang.raise(kind, reason, __STACKTRACE__)
     else
       result ->
         {measurements, outcome} = describe.(result)
-        finish(name, :stop, started, measurements, Map.merge(metadata, outcome))
+        finish(name, :stop, started, measurements, merge_outcome(metadata, outcome))
         result
+    after
+      if name == :request, do: restore_request(outer)
     end
   end
 
   @doc false
-  def write(resource, model, operation, authority, fun) do
-    metadata = %{resource: resource, model: model, operation: operation}
+  # Marks reads that use a client's filters, where a value of the wrong type is
+  # the client's mistake. Anywhere else it is a bug in the application.
+  def client_input(fun) do
+    Process.put(@client_input, true)
+    fun.()
+  after
+    Process.delete(@client_input)
+  end
+
+  # Invalid input is an answer to the caller, not a crash.
+  defp invalid_input?(%Hawk.InputError{}), do: true
+  defp invalid_input?(%Ecto.Query.CastError{}), do: Process.get(@client_input, false)
+  defp invalid_input?(_reason), do: false
+
+  @doc false
+  # The ids of a record, as events carry them.
+  defdelegate ids(model), to: Ids, as: :record
+
+  @doc false
+  def write(resource, model, operation, record, authority, fun) do
+    metadata = %{resource: resource, model: model, operation: operation, ids: ids(record)}
     span(:write, authority, metadata, fun, &{%{}, outcome(&1)})
   end
 
   @doc false
   # Maps what a write, an action or a plan returned to a result.
-  def outcome({:not_authorized, %MutationContext{meta: meta}}),
-    do: %{result: :not_authorized, denied_by: Map.get(meta, :denied_by, :policy)}
+  def outcome({:not_authorized, %MutationContext{meta: meta, changeset: changeset}}),
+    do: %{result: :not_authorized, denied_by: Map.get(meta, :denied_by, :policy), ids: proposed_ids(changeset)}
 
   def outcome({:invalid, %MutationContext{changeset: changeset}}), do: outcome({:error, changeset})
 
-  def outcome({:error, %Changeset{errors: errors}}),
-    do: %{result: :invalid, invalid: errors |> Keyword.keys() |> Enum.uniq() |> Enum.sort()}
+  def outcome({:error, %Changeset{errors: errors} = changeset}) do
+    %{
+      result: :invalid,
+      invalid: errors |> Keyword.keys() |> Enum.uniq() |> Enum.sort(),
+      ids: proposed_ids(changeset)
+    }
+  end
+
+  def outcome({:not_authorized, _reason}), do: %{result: :not_authorized}
+  def outcome({:invalid, _reason}), do: %{result: :invalid}
+  def outcome({:ok, %_module{} = model}), do: %{result: :ok, ids: ids(model)}
 
   def outcome({:error, %Hawk.Error{status: status}}), do: %{result: status_result(status)}
   def outcome({:error, :approval, :effects_changed, _results}), do: %{result: :conflict}
@@ -127,6 +193,12 @@ defmodule Hawk.Telemetry do
   def outcome(result) when result in [:not_found, :unknown_action], do: %{result: :not_found}
   def outcome(_success), do: %{result: :ok}
 
+  # What came back is newer than what was asked for, but may be partly loaded.
+  defp merge_outcome(%{ids: asked} = metadata, %{ids: found} = outcome),
+    do: metadata |> Map.merge(outcome) |> Map.put(:ids, Map.merge(asked, found))
+
+  defp merge_outcome(metadata, outcome), do: Map.merge(metadata, outcome)
+
   @doc false
   def status_result(status) when status < 400, do: :ok
   def status_result(401), do: :unauthenticated
@@ -136,15 +208,37 @@ defmodule Hawk.Telemetry do
   def status_result(status) when status < 500, do: :invalid
   def status_result(_status), do: :error
 
+  defp proposed_ids(changeset), do: changeset |> Changeset.apply_changes() |> ids()
+
+  # A request answers for the work done on its own model: the first ids seen name
+  # the record it is about, and the last refusal is the one it returned.
+  defp finish(:request, phase, started, measurements, metadata) do
+    seen = Process.get(@request, %{})
+    reason = Map.take(seen, Map.get(%{not_authorized: [:denied_by], invalid: [:invalid]}, metadata[:result], []))
+    metadata = metadata |> Map.merge(reason) |> Map.put(:ids, Map.get(seen, :ids, %{}))
+    emit(:request, phase, started, measurements, metadata)
+  end
+
   defp finish(name, phase, started, measurements, metadata) do
+    with %{model: model} = seen <- Process.get(@request), true <- metadata[:model] == model do
+      ids = Map.merge(metadata.ids, Map.get(seen, :ids, %{}))
+      Process.put(@request, seen |> Map.merge(Map.take(metadata, [:denied_by, :invalid])) |> Map.put(:ids, ids))
+    end
+
+    emit(name, phase, started, measurements, metadata)
+  end
+
+  defp restore_request(nil), do: Process.delete(@request)
+  defp restore_request(outer), do: Process.put(@request, outer)
+
+  defp emit(name, phase, started, measurements, metadata) do
     now = System.monotonic_time()
     measurements = Map.merge(measurements, %{duration: now - started, monotonic_time: now})
     :telemetry.execute([:hawk, name, phase], measurements, metadata)
   end
 
-  defp actor(%Authority{role: role, identity: identity}) do
-    if Application.get_env(:hawk, :trace_identity, false), do: %{role: role, identity: identity}, else: %{role: role}
-  end
+  defp actor(%Authority{role: role, identity: identity, scopes: scopes}),
+    do: Map.put(Ids.caller(identity, scopes), :role, role)
 
   defp actor(_missing), do: %{role: nil}
 

@@ -36,7 +36,7 @@ defmodule Hawk.JsonApi.ControllerSupport do
   # including those of custom filters. Its message contains the full query and
   # policy values, so it must not be sent to the client.
   def client_read(fun) when is_function(fun, 0) do
-    fun.()
+    Hawk.Telemetry.client_input(fun)
   rescue
     Ecto.Query.CastError -> reraise Hawk.InputError, [message: "invalid filter value"], __STACKTRACE__
   end

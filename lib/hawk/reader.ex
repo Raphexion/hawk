@@ -195,7 +195,7 @@ defmodule Hawk.Reader do
   @spec count(config(), keyword() | map()) :: non_neg_integer()
   def count(config, opts), do: traced(config, :count, opts, &do_count(config, &1))
 
-  # Reports the names of what was asked for, never the values.
+  # Reports the names of what was asked for, and no values except ids.
   defp traced(config, operation, opts, fun) do
     opts = normalize_options(opts)
 
@@ -203,6 +203,7 @@ defmodule Hawk.Reader do
       reader: Map.get(config, :reader),
       model: config.schema,
       operation: operation,
+      ids: Hawk.Telemetry.Ids.filter(config.schema, opts.filter),
       filters: opts.filter |> Filter.keys() |> Enum.sort(),
       includes: Enum.map(opts.preloads, &preload_name/1)
     }
@@ -214,7 +215,7 @@ defmodule Hawk.Reader do
   defp preload_name(name), do: name
 
   defp describe_read(:not_found), do: {%{count: 0}, %{result: :not_found}}
-  defp describe_read({:ok, _model}), do: {%{count: 1}, %{result: :ok}}
+  defp describe_read({:ok, model}), do: {%{count: 1}, %{result: :ok, ids: Hawk.Telemetry.ids(model)}}
   defp describe_read(%Page{entries: entries}), do: {%{count: length(entries)}, %{result: :ok}}
   defp describe_read(models) when is_list(models), do: {%{count: length(models)}, %{result: :ok}}
   defp describe_read(count) when is_integer(count), do: {%{count: count}, %{result: :ok}}

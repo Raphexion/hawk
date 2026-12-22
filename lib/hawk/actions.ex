@@ -144,6 +144,7 @@ defmodule Hawk.Actions do
       resource: resource,
       model: model.__struct__,
       operation: :run,
+      ids: Hawk.Telemetry.ids(model),
       # An undeclared name is whatever the client sent.
       action: if(Map.has_key?(all_actions(resource), action_name), do: action_name)
     }

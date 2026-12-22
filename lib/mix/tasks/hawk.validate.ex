@@ -13,6 +13,9 @@ defmodule Mix.Tasks.Hawk.Validate do
   validation in `:strict` mode — missing siblings raise — plus
   `Hawk.ResourceContract.validate!/3` cross-checks.
 
+  It also fails until the application sets `config :hawk, :tracing`, so that running
+  without traces is a decision and not an oversight. See `Hawk.OpenTelemetry`.
+
   ## Usage
 
       mix hawk.validate                  # discover and validate all Hawk resources and queries
@@ -49,7 +52,7 @@ defmodule Mix.Tasks.Hawk.Validate do
   end
 
   defp report(declarations) do
-    errors = Enum.flat_map(declarations, &validate_declaration/1)
+    errors = validate_tracing() ++ Enum.flat_map(declarations, &validate_declaration/1)
 
     case errors do
       [] ->
@@ -68,6 +71,23 @@ defmodule Mix.Tasks.Hawk.Validate do
         end)
 
         Mix.raise("Hawk validation failed with #{length(errors)} error(s)")
+    end
+  end
+
+  defp validate_tracing do
+    case Hawk.OpenTelemetry.validate_config() do
+      :ok ->
+        []
+
+      :missing ->
+        [
+          {Hawk.OpenTelemetry,
+           "decide whether this application is traced: add `config :hawk, :tracing, true` " <>
+             "(or `false`) to config/config.exs"}
+        ]
+
+      {:error, message} ->
+        [{Hawk.OpenTelemetry, message}]
     end
   end
 

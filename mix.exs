@@ -148,6 +148,7 @@ defmodule Hawk.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
+      mod: {Hawk.Application, []},
       extra_applications: [:logger]
     ]
   end
@@ -164,9 +165,9 @@ defmodule Hawk.MixProject do
       # columns. Host applications opt in by depending on geo_postgis too.
       {:geo_postgis, "~> 3.7", optional: true},
       {:telemetry, "~> 1.0"},
-      # Optional: Hawk.OpenTelemetry turns Hawk's events into spans. Host
-      # applications opt in, and choose the SDK, exporter and sampling.
-      {:opentelemetry_api, "~> 1.4", optional: true},
+      # Hawk creates spans through the API. It does nothing until the host
+      # application installs an SDK, which also decides export and sampling.
+      {:opentelemetry_api, "~> 1.4"},
       {:opentelemetry, "~> 1.5", only: :test},
       # Phoenix is a required dependency: Hawk generates JSON:API controllers and
       # LiveView helpers that call Phoenix/Plug directly. Host applications still

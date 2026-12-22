@@ -7,8 +7,40 @@ defmodule Hawk.TelemetryTest.Crashing do
   def create(attrs, _authority), do: Map.fetch!(%{attrs => 1}, :missing)
 end
 
+defmodule Hawk.TelemetryTest.Secret do
+  use Hawk.Model, hide_from_traces: [:id, :school_id]
+
+  model "secrets" do
+    belongs_to(:school, Videdal.School)
+    belongs_to(:teacher, Videdal.Teacher)
+  end
+end
+
+defmodule Hawk.TelemetryTest.Redacted do
+  use Ecto.Schema
+
+  @primary_key {:id, :binary_id, redact: true}
+  schema("redacted", do: field(:name, :string))
+end
+
+defmodule Hawk.TelemetryTest.Plain do
+  use Ecto.Schema
+
+  schema("plain", do: field(:name, :string))
+end
+
+defmodule Hawk.TelemetryTest.Pointer do
+  use Hawk.Model
+
+  model "pointers" do
+    belongs_to(:secret, Hawk.TelemetryTest.Secret)
+    belongs_to(:redacted, Hawk.TelemetryTest.Redacted)
+    belongs_to(:plain, Hawk.TelemetryTest.Plain, type: :id)
+  end
+end
+
 defmodule Hawk.TelemetryTest do
-  # The identity test changes application config.
+  # One test changes application config.
   use Videdal.DatabaseCase, async: false
 
   import Hawk.TestConn, only: [conn: 1]
@@ -118,6 +150,9 @@ defmodule Hawk.TelemetryTest do
       multi_error = {:error, :grade, {:not_authorized, Hawk.MutationContext.delete(grade, Authority.public())}, %{}}
       assert %{result: :not_authorized} = Hawk.Telemetry.outcome(multi_error)
       assert %{result: :error} = Hawk.Telemetry.outcome({:error, :notify, :timeout, %{}})
+      # Handwritten writers may return less than Hawk's own.
+      assert %{result: :not_authorized} = Hawk.Telemetry.outcome({:not_authorized, "no"})
+      assert %{result: :invalid} = Hawk.Telemetry.outcome({:invalid, %{}})
     end
   end
 
@@ -176,7 +211,8 @@ defmodule Hawk.TelemetryTest do
             {:update, conn(admin), update, {:update, 422, :invalid}},
             {:related, conn(admin), grades, {:related, 200, :ok}},
             {:relationship, conn(admin), grades, {:relationship, 200, :ok}},
-            {:hawk_action, conn(admin), %{"id" => course.id, "action" => "secret"}, {:action, 400, :invalid}},
+            {:hawk_action, conn(admin), %{"id" => course.id, "action" => "secret", "meta" => %{}},
+             {:action, 404, :not_found}},
             {:create, conn(student), create_params(course), {:create, 403, :not_authorized}}
           ] do
         {_conn, events} = record(fn -> apply(CoursesController, action, [conn, params]) end)
@@ -209,35 +245,126 @@ defmodule Hawk.TelemetryTest do
     assert Enum.all?(metadata.stacktrace, fn {_module, _function, arity, _location} -> is_integer(arity) end)
   end
 
-  test "events never carry values, identities or scopes", %{course: course} do
-    authority = Authority.new(:school_admin, "secret-identity", scopes: %{school_id: course.school_id})
+  test "events carry no values besides record ids", %{course: course} do
+    authority =
+      Authority.new(:school_admin, "secret-identity", scopes: %{school_id: course.school_id, api_key: "secret-key"})
 
     {_result, events} =
       record(fn ->
         CoursesController.index(conn(authority), %{"filter" => %{"title" => "secret-title"}})
         CoursesController.index(conn(authority), %{"filter" => %{"secret-key" => "1"}})
+        CoursesController.show(conn(authority), %{"id" => "secret-id"})
         CoursesController.create(conn(authority), create_params(course, "secret-title"))
         Courses.update(course, %{title: "secret-title"}, authority)
         Grades.create(%{score: "secret-score"}, authority)
         Courses.action("label", course, %{"labels" => ["secret-label"]}, authority)
       end)
 
-    dump = inspect(events, limit: :infinity, printable_limit: :infinity)
     assert length(events) > 10
-    refute dump =~ "secret"
-    refute dump =~ course.id
-    refute dump =~ course.school_id
+    refute inspect(events, limit: :infinity, printable_limit: :infinity) =~ "secret"
   end
 
-  test "the caller's identity is reported only when the application asks for it", %{admin: admin} do
-    {_result, events} = record(fn -> Courses.all(authority: admin) end)
-    refute Enum.any?(phase(events, :stop), fn {_name, metadata} -> Map.has_key?(metadata, :identity) end)
+  describe "ids" do
+    test "name the record, what it points at, and the caller", %{course: course} do
+      user_id = Ecto.UUID.generate()
+      admin = Authority.new(:school_admin, user_id, scopes: %{school_id: course.school_id, level: 3})
+      course_ids = %{id: course.id, school_id: course.school_id, teacher_id: course.teacher_id}
 
-    Application.put_env(:hawk, :trace_identity, true)
-    on_exit(fn -> Application.delete_env(:hawk, :trace_identity) end)
+      for fun <- [
+            fn -> Courses.one(authority: admin, filter: %{id: course.id}) end,
+            fn -> Courses.update(course, %{title: "Art"}, admin) end,
+            fn -> Courses.action("label", course, %{}, admin) end
+          ] do
+        {_result, events} = record(fun)
+        assert [{_name, metadata}] = phase(events, :stop)
+        assert metadata.ids == course_ids
+        assert metadata.identity == user_id
+        assert metadata.scopes == %{school_id: course.school_id}
+      end
+    end
 
-    {_result, events} = record(fn -> Courses.all(authority: admin) end)
-    assert [{:read, %{identity: "admin-1"}}] = phase(events, :stop)
+    test "say what was asked for when nothing is found or the write is refused", context do
+      %{course: course, admin: admin, outsider: outsider} = context
+      foreign = insert(:teacher)
+
+      {_result, events} = record(fn -> Courses.one(authority: outsider, filter: %{id: course.id}) end)
+      assert [{:read, %{result: :not_found, ids: %{id: id}}}] = phase(events, :stop)
+      assert id == course.id
+
+      {_result, events} = record(fn -> Courses.update(course, %{teacher_id: foreign.id}, admin) end)
+      assert [{:write, %{denied_by: :relationships, ids: %{teacher_id: teacher_id}}}] = phase(events, :stop)
+      assert teacher_id == foreign.id
+    end
+
+    test "are hidden per model, together with every reference to it", %{course: course} do
+      ids = %{id: course.id, school_id: course.school_id, teacher_id: course.teacher_id}
+
+      secret =
+        struct!(Hawk.TelemetryTest.Secret, id: course.id, school_id: course.school_id, teacher_id: course.teacher_id)
+
+      assert Hawk.Telemetry.ids(secret) == Map.take(ids, [:teacher_id])
+
+      pointer = struct!(Hawk.TelemetryTest.Pointer, id: course.id, secret_id: course.id, plain_id: 7)
+      assert Hawk.Telemetry.ids(pointer) == %{id: course.id, plain_id: 7}
+
+      # Ecto's own `redact: true` counts too.
+      assert Hawk.Telemetry.ids(struct!(Hawk.TelemetryTest.Redacted, id: course.id)) == %{}
+    end
+
+    test "leave out keys that are not generated ids" do
+      assert Hawk.Telemetry.ids(struct!(Hawk.TelemetryTest.Plain, id: 7)) == %{id: 7}
+      assert Hawk.Telemetry.ids(struct!(Hawk.TelemetryTest.Plain, id: "19900101-1234")) == %{}
+      assert Hawk.Telemetry.ids(%{id: 7}) == %{}
+    end
+
+    test "are hidden everywhere by name", %{course: course} do
+      hide([:identity, :school_id])
+      admin = Authority.new(:school_admin, Ecto.UUID.generate(), scopes: %{school_id: course.school_id})
+      {_conn, events} = record(fn -> CoursesController.show(conn(admin), %{"id" => course.id}) end)
+
+      dump = inspect(events, limit: :infinity)
+      assert dump =~ course.id
+      refute dump =~ admin.identity
+      refute dump =~ course.school_id
+    end
+
+    test "a hidden field must exist" do
+      assert_raise ArgumentError, ~r/hide_from_traces.*:techer_id/, fn ->
+        defmodule Typo do
+          use Hawk.Model, hide_from_traces: [:techer_id]
+
+          model "typos" do
+            field(:name, :string)
+          end
+        end
+      end
+    end
+  end
+
+  test "a request tells the whole story by itself", %{course: course, admin: admin} do
+    foreign = insert(:teacher)
+
+    update = fn attributes, relationships ->
+      data = %{"type" => "courses", "id" => course.id, "attributes" => attributes, "relationships" => relationships}
+      {_conn, events} = record(fn -> CoursesController.update(conn(admin), %{"id" => course.id, "data" => data}) end)
+      assert {:request, metadata} = events |> phase(:stop) |> List.last()
+      assert metadata.ids.id == course.id
+      metadata
+    end
+
+    teacher = %{"teacher" => %{"data" => %{"type" => "teachers", "id" => foreign.id}}}
+    assert %{result: :not_authorized, denied_by: :relationships} = update.(%{}, teacher)
+    assert %{result: :invalid, invalid: [:title]} = update.(%{"title" => ""}, %{})
+
+    metadata = update.(%{"title" => "Art"}, %{})
+    assert metadata.result == :ok
+    refute Map.has_key?(metadata, :denied_by) or Map.has_key?(metadata, :invalid)
+  end
+
+  defp hide(names) do
+    previous = Application.fetch_env!(:hawk, :tracing)
+    Application.put_env(:hawk, :tracing, hide: names)
+    on_exit(fn -> Application.put_env(:hawk, :tracing, previous) end)
   end
 
   defp create_params(course, title \\ "Art") do

@@ -4,37 +4,67 @@
 
 ## Tracing
 
-Hawk reports what it does through `:telemetry`: every JSON:API request, read, write,
-action and plan, with its duration, role and result. A refused write also says
-whether the policy or a referenced record caused it. The events are listed in
-`Hawk.Telemetry`. They carry names, never values, so they are safe to send to a
-tracing service.
+Hawk traces every JSON:API request, read, write, action and plan, with its duration,
+role and result. Production fails in ways nobody predicted, and context that was not
+recorded at the time cannot be added afterwards, so this is on from the start.
 
-To see them as traces in production, install OpenTelemetry in your application and
-turn on Hawk's spans when it starts:
+Each application decides once, in `config/config.exs`. `mix hawk.validate` fails
+until it does:
 
 ```elixir
-# mix.exs
-{:opentelemetry_api, "~> 1.4"},
-{:opentelemetry, "~> 1.5"},
-{:opentelemetry_exporter, "~> 1.8"}
+config :hawk, :tracing, true
+```
 
-# application.ex, first in start/2
-Hawk.OpenTelemetry.setup()
+To send the spans somewhere, install an SDK and an exporter:
+
+```elixir
+# mix.exs, exporter first so that it starts before the SDK
+{:opentelemetry_exporter, "~> 1.8"},
+{:opentelemetry, "~> 1.5"}
 ```
 
 ```text
-hawk.request MyApp.Grade update        hawk.role=teacher  status 403
-├─ hawk.read MyApp.Grade one           hawk.result=ok
-└─ hawk.write MyApp.Grade update       hawk.result=not_authorized  hawk.denied_by=policy
+hawk.request MyApp.Grade update     role=teacher  status=403  denied_by=policy  ids.id=…
+├─ hawk.read MyApp.Grade one        result=ok
+└─ hawk.write MyApp.Grade update    result=not_authorized  denied_by=policy
 ```
+
+A request span has what you need on its own: who called, which record, the result,
+and why it was refused or which fields were invalid.
+
+Traces carry names and record ids, never other values. Hide ids that should not leave
+the application on the model they belong to, or by name everywhere:
+
+```elixir
+use Hawk.Model, hide_from_traces: [:id]
+config :hawk, :tracing, hide: [:identity]
+```
+
+`Hawk.Telemetry` lists the events and exactly which ids they carry. Ids still point at
+people: limit who can read traces and how long they are kept.
 
 Add the OpenTelemetry instrumentation for your web server and for Ecto to get the
 HTTP request above these spans and the SQL queries below them. Where traces are
 sent, how many are kept, and for how long is your application's configuration.
 
+Those spans follow their own rules. The web server's span records the query string,
+which contains filter values such as `filter[name]=…`. Replace it in a plug placed
+before the router:
+
+```elixir
+defp hide_query_values(conn, _opts) do
+  if conn.query_string != "" do
+    OpenTelemetry.Tracer.current_span_ctx()
+    |> OpenTelemetry.Span.set_attribute(:"url.query", "[hidden]")
+  end
+
+  conn
+end
+```
+
 Useful questions to start with: which `hawk.model` and `hawk.operation` are slow,
-which `hawk.role` gets `not_authorized`, and which requests end as `invalid`.
+which `hawk.role` gets `not_authorized`, which requests end as `invalid`, and whether
+a problem follows one `enduser.id` or `hawk.scopes.school_id`.
 
 Traces can be sampled or lost. They are not an audit log: for a record of who
 changed what, use the writer's `:audit` hook, which runs in the write's transaction.

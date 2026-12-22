@@ -360,32 +360,32 @@ defmodule Hawk.Resource do
     quote do
       @spec create(map(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
       def create(attrs, authority),
-        do: hawk_write(:create, authority, fn -> unquote(writer).create(attrs, authority) end)
+        do: hawk_write(:create, nil, authority, fn -> unquote(writer).create(attrs, authority) end)
 
       @spec update(struct(), map(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
       def update(model, attrs, authority),
-        do: hawk_write(:update, authority, fn -> unquote(writer).update(model, attrs, authority) end)
+        do: hawk_write(:update, model, authority, fn -> unquote(writer).update(model, attrs, authority) end)
 
       @spec delete(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
       def delete(model, authority),
-        do: hawk_write(:delete, authority, fn -> unquote(writer).delete(model, authority) end)
+        do: hawk_write(:delete, model, authority, fn -> unquote(writer).delete(model, authority) end)
 
       @spec restore(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
       def restore(model, authority) do
-        hawk_write(:restore, authority, fn ->
+        hawk_write(:restore, model, authority, fn ->
           Hawk.Resource.call_writer_mutation(unquote(writer), :restore, [model, authority])
         end)
       end
 
       @spec hard_delete(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
       def hard_delete(model, authority) do
-        hawk_write(:hard_delete, authority, fn ->
+        hawk_write(:hard_delete, model, authority, fn ->
           Hawk.Resource.call_writer_mutation(unquote(writer), :hard_delete, [model, authority])
         end)
       end
 
-      defp hawk_write(operation, authority, fun),
-        do: Hawk.Telemetry.write(__MODULE__, unquote(model), operation, authority, fun)
+      defp hawk_write(operation, record, authority, fun),
+        do: Hawk.Telemetry.write(__MODULE__, unquote(model), operation, record, authority, fun)
 
       unquote(form_delegates)
     end
