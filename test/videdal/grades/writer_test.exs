@@ -27,6 +27,11 @@ defmodule Videdal.Grades.WriterTest do
     assert grade.school_id == school.id
   end
 
+  test "malformed identifiers are validation errors" do
+    assert {:invalid, context} = Grades.create(%{score: 1, course_id: "bad"}, Authority.system())
+    assert {"is invalid", _opts} = context.changeset.errors[:course_id]
+  end
+
   test "students can read but cannot create grades" do
     school = insert(:school)
     student = insert(:student, school_id: school.id)

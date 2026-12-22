@@ -53,13 +53,29 @@ defmodule Hawk.Writer do
 
   @doc """
   Casts permitted attrs into the context changeset.
+
+  Ecto accepts any string for a `:binary_id` field and only fails when it runs
+  the query. Hawk rejects malformed identifiers here, as validation errors.
   """
   @spec cast(MutationContext.t(), [atom()]) :: MutationContext.t()
   def cast(%MutationContext{} = context, permitted) when is_list(permitted) do
     MutationContext.guard(context, fn context ->
       context.changeset
       |> Changeset.cast(context.attrs, permitted)
+      |> validate_identifiers(permitted)
       |> put_changeset(context)
+    end)
+  end
+
+  defp validate_identifiers(changeset, permitted) do
+    Enum.reduce(permitted, changeset, fn field, changeset ->
+      with :binary_id <- Map.get(changeset.types, field),
+           {:ok, value} when not is_nil(value) <- Changeset.fetch_change(changeset, field),
+           :error <- Ecto.UUID.cast(value) do
+        Changeset.add_error(changeset, field, "is invalid", type: :binary_id, validation: :cast)
+      else
+        _not_a_malformed_identifier -> changeset
+      end
     end)
   end
 

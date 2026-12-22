@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Writer `cast` reports malformed `:binary_id` values as validation errors.
+  Ecto accepts any string for them, so they used to fail in the database query.
 - A failed step in a two-phase action answers `403`, `422` or a sanitized `500`
   over JSON:API instead of crashing. Validation errors use the same
   `/data/<step>/<field>` pointers as a dry-run. LiveView shows the step's own
