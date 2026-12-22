@@ -11,72 +11,87 @@ defmodule Hawk.Plans do
   all-or-nothing, under the **reviewer's** authority. No AI in the loop at
   execution.
 
-  `preview/2` executes in a transaction and rolls back, giving the human a
-  dry-run effects preview with full fidelity (including repo-level constraints).
-  `run/2` executes and commits.
+  ## Review and approval
 
+  `preview/2` executes the plan, rolls back, and returns the results with a
+  fingerprint of what the plan did. Store the fingerprint with the review, and
+  pass it to `run/3` when the reviewer approves:
+
+      {:ok, %{results: results, fingerprint: fingerprint}} = Hawk.Plans.preview(plan, reviewer)
+      # ... the reviewer sees the results and approves ...
+      {:ok, results} = Hawk.Plans.run(plan, reviewer, fingerprint)
+
+  `run/3` compares fingerprints before it commits. If the plan, a record it
+  names, or anything it writes has changed since the preview, it rolls back with
+  `{:error, :approval, :effects_changed, results}`: preview again and ask for a
+  new review.
+
+  The fingerprint covers every write that goes through a Hawk writer or
+  `Hawk.RepositoryBoundary`, including writes inside actions. It leaves out ids
+  of new records and clock times, which differ on every run. Keep in mind:
+
+    * An action's direct Repo calls and other side effects are not covered, and
+      side effects such as email are not undone by a rollback.
+    * A writer that puts a random value in its changeset never matches its
+      preview. Generate such values with the schema's `:autogenerate`.
   """
 
   alias Hawk.Authority
+  alias Hawk.JsonApi.Schema
   alias Hawk.Multi
   alias Hawk.Plan
+  alias Hawk.Plans.{Fingerprint, Operation}
+  alias Hawk.RepositoryBoundary
 
   @doc """
-  Converts a plan into a `Hawk.Multi` by resolving each op to the resource
-  facade and loading any referenced member records.
+  Converts a plan into a `Hawk.Multi`: checks each op against
+  `Hawk.Plans.Spec`, resolves its resource facade, and loads the record it names.
 
-  Returns `{:ok, multi}` or `{:error, reason}`.
+  Ops may have atom keys or the string keys of decoded JSON. Returns
+  `{:ok, multi}` or `{:error, reason}`, where reason is one of:
+
+    * `:empty_plan`
+    * `{:invalid_op, step, message}` — the op is malformed or not in the spec
+    * `{:unknown_resource, type}`
+    * `{:not_found, type, id}` — missing, or not visible to the authority
   """
   @spec to_multi(Plan.t(), Authority.t()) :: {:ok, Multi.t()} | {:error, term()}
+  def to_multi(%Plan{ops: []}, _authority), do: {:error, :empty_plan}
+
   def to_multi(%Plan{ops: ops}, authority) do
-    build_multi(ops, authority, Multi.new())
+    with {:ok, operations} <- parse_ops(ops), do: build_multi(operations, authority)
   end
 
-  defp build_multi([], _authority, multi), do: {:ok, multi}
-
-  defp build_multi([op | rest], authority, multi) do
-    step_name = step_name(multi)
-
-    case build_step(op, authority, step_name) do
-      {:ok, multi_step} ->
-        build_multi(rest, authority, Multi.add_step(multi, multi_step))
-
-      {:error, reason} ->
-        {:error, reason}
+  # Check the whole plan before loading anything.
+  defp parse_ops(ops) do
+    ops
+    |> Enum.with_index(1)
+    |> reduce_ok([], fn {op, index}, parsed ->
+      step = String.to_atom("step_#{index}")
+      with {:ok, operation} <- Operation.parse(op, step), do: {:ok, [{step, operation} | parsed]}
+    end)
+    |> case do
+      {:ok, parsed} -> {:ok, Enum.reverse(parsed)}
+      error -> error
     end
   end
 
-  defp step_name(%Multi{steps: steps}), do: String.to_atom("step_#{length(steps) + 1}")
-
-  defp build_step(%{op: :create, resource: resource_type, attrs: attrs}, authority, name) do
-    with {:ok, resource} <- resolve_resource(resource_type) do
-      {:ok, step(name, :create, resource, nil, attrs, nil, nil, authority)}
-    end
+  defp build_multi(operations, authority) do
+    reduce_ok(operations, Multi.new(), fn {name, operation}, multi ->
+      with {:ok, model} <- load_member(operation, authority) do
+        %{op: op, resource: resource, attrs: attrs, action: action, params: params} = operation
+        {:ok, Multi.add_step(multi, step(name, op, resource, model, attrs, action, params, authority))}
+      end
+    end)
   end
 
-  defp build_step(%{op: :update, resource: resource_type, id: id, attrs: attrs}, authority, name) do
-    with {:ok, resource} <- resolve_resource(resource_type),
-         {:ok, model} <- load_member(resource, id, authority) do
-      {:ok, step(name, :update, resource, model, attrs, nil, nil, authority)}
-    end
-  end
-
-  defp build_step(%{op: :delete, resource: resource_type, id: id}, authority, name) do
-    with {:ok, resource} <- resolve_resource(resource_type),
-         {:ok, model} <- load_member(resource, id, authority) do
-      {:ok, step(name, :delete, resource, model, nil, nil, nil, authority)}
-    end
-  end
-
-  defp build_step(
-         %{op: :action, resource: resource_type, id: id, action: action, params: params},
-         authority,
-         name
-       ) do
-    with {:ok, resource} <- resolve_resource(resource_type),
-         {:ok, model} <- load_member(resource, id, authority) do
-      {:ok, step(name, :action, resource, model, nil, action, params, authority)}
-    end
+  defp reduce_ok(items, acc, fun) do
+    Enum.reduce_while(items, {:ok, acc}, fn item, {:ok, acc} ->
+      case fun.(item, acc) do
+        {:ok, acc} -> {:cont, {:ok, acc}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
   end
 
   defp step(name, op, resource, model, attrs, action, params, authority) do
@@ -93,65 +108,75 @@ defmodule Hawk.Plans do
     }
   end
 
-  defp resolve_resource(resource_type) when is_binary(resource_type) do
-    case Hawk.Plans.Registry.resolve(resource_type) do
-      {:ok, resource} -> {:ok, resource}
-      :error -> {:error, {:unknown_resource, resource_type}}
-    end
-  end
+  defp load_member(%{op: :create}, _authority), do: {:ok, nil}
 
-  defp load_member(resource, id, authority) do
-    identity = Hawk.JsonApi.Schema.identity_for_facade(resource)
+  defp load_member(%{resource: resource, id: id, action: action}, authority) do
+    identity = Schema.identity_for_facade(resource)
+    # Restore and hard-delete act on records that are already soft-deleted.
+    deleted = if Hawk.Actions.lifecycle_action?(resource, action), do: :only, else: :exclude
 
-    case resource.one(authority: authority, filter: %{identity => id}) do
+    case resource.one(authority: authority, filter: %{identity => id}, deleted: deleted) do
       {:ok, model} -> {:ok, model}
-      :not_found -> {:error, {:not_found, Hawk.JsonApi.Schema.metadata(resource.__hawk_resource__(:model)).type, id}}
+      :not_found -> {:error, {:not_found, Schema.metadata(resource.__hawk_resource__(:json_api)).type, id}}
     end
   end
 
   @doc """
-  Executes a plan in a single transaction under the reviewer's authority.
-  All-or-nothing: any step failure rolls back the whole batch.
+  Executes an approved plan in a single transaction under the reviewer's
+  authority. All-or-nothing: any step failure rolls back the whole batch.
+
+  `fingerprint` is the one `preview/2` returned for the review. When the plan's
+  effects no longer match it, nothing is committed and the result is
+  `{:error, :approval, :effects_changed, results}`.
 
   The repo is resolved from the ops' resource readers; a plan batch runs in one
-  transaction, so every op must share a single repo. `run/2` raises if the
+  transaction, so every op must share a single repo. `run/3` raises if the
   ops span more than one repo, since a transaction on one repo cannot roll
   back a write through another. Returns `{:ok, results_map}` or
-  `{:error, failed_step_name, reason, prior_results}`.
+  `{:error, failed_step_name, reason, prior_results}`. A plan that cannot start
+  fails at `:setup` with a reason from `to_multi/2`.
   """
-  @spec run(Plan.t(), Authority.t()) ::
+  @spec run(Plan.t(), Authority.t(), String.t()) ::
           {:ok, map()} | {:error, atom(), term(), map()}
-  def run(%Plan{} = plan, %Authority{} = reviewer_authority) do
-    case to_multi(plan, reviewer_authority) do
-      {:ok, multi} -> Multi.execute(multi, resolve_repo(multi))
-      {:error, reason} -> {:error, :setup, reason, %{}}
+  def run(%Plan{} = plan, %Authority{} = reviewer_authority, fingerprint) when is_binary(fingerprint) do
+    with {:ok, multi} <- setup(plan, reviewer_authority) do
+      approved = Multi.run(multi, :approval, fn _results -> check_approval(multi, fingerprint) end)
+
+      {result, _writes} =
+        RepositoryBoundary.capture_writes(fn -> Multi.execute(approved, resolve_repo(multi)) end)
+
+      with {:ok, results} <- result, do: {:ok, Map.delete(results, :approval)}
     end
   end
 
+  defp check_approval(multi, fingerprint) do
+    if Fingerprint.build(multi.steps, RepositoryBoundary.captured_writes()) == fingerprint,
+      do: {:ok, :approved},
+      else: {:error, :effects_changed}
+  end
+
   @doc """
-  Previews a plan's effects by executing it in a transaction and rolling
-  back. Full fidelity including repo-level constraints. The review surface
-  should label the result a *preview* — execution re-checks under the
-  reviewer's authority.
+  Previews a plan by executing it in a transaction and rolling back, with full
+  fidelity including repo-level constraints.
 
-  With a real Postgres repo, this opens a transaction, runs the `Hawk.Multi`,
-  captures effects, and rolls back. With a test repo double (no real DB),
-  the transaction is a no-op wrapper and the effects are captured from the
-  in-memory execution.
-
-  Returns `{:ok, effects_map}` or `{:error, failed_step_name, reason, prior_effects}`.
+  Returns `{:ok, %{results: results_map, fingerprint: fingerprint}}` or
+  `{:error, failed_step_name, reason, prior_results}`. Pass the fingerprint to
+  `run/3` to commit what was reviewed.
   """
   @spec preview(Plan.t(), Authority.t()) ::
-          {:ok, map()} | {:error, atom(), term(), map()}
+          {:ok, %{results: map(), fingerprint: String.t()}} | {:error, atom(), term(), map()}
   def preview(%Plan{} = plan, %Authority{} = reviewer_authority) do
-    case to_multi(plan, reviewer_authority) do
-      {:ok, multi} ->
-        repo = resolve_repo(multi)
-        preview_execute(multi, repo)
+    with {:ok, multi} <- setup(plan, reviewer_authority) do
+      {result, writes} =
+        RepositoryBoundary.capture_writes(fn -> preview_execute(multi, resolve_repo(multi)) end)
 
-      {:error, reason} ->
-        {:error, :setup, reason, %{}}
+      with {:ok, results} <- result,
+           do: {:ok, %{results: results, fingerprint: Fingerprint.build(multi.steps, writes)}}
     end
+  end
+
+  defp setup(plan, authority) do
+    with {:error, reason} <- to_multi(plan, authority), do: {:error, :setup, reason, %{}}
   end
 
   defp preview_execute(multi, repo) do
@@ -169,7 +194,7 @@ defmodule Hawk.Plans do
 
   defp preview_with_rollback(multi, repo) do
     {transaction_result, _discarded_capture} =
-      Hawk.RepositoryBoundary.capture_broadcasts(fn ->
+      RepositoryBoundary.capture_broadcasts(fn ->
         repo.transaction(fn -> preview_multi(multi, repo) end)
       end)
 

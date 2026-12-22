@@ -12,13 +12,17 @@ defmodule Hawk.Plan do
 
   Each op is one of:
 
-    * `{op: :create, resource: "courses", attrs: %{...}, relationships: %{...}}`
-    * `{op: :update, resource: "courses", id: "crs-math", attrs: %{...}}`
-    * `{op: :delete, resource: "enrollments", id: "enr-ada-math"}`
-    * `{op: :action, resource: "courses", id: "crs-math", action: "close-registration", params: %{...}}`
+    * `%{op: :create, resource: "courses", attrs: %{title: "Math"}, relationships: %{teacher: "<teacher id>"}}`
+    * `%{op: :update, resource: "courses", id: "<course id>", attrs: %{title: "Science"}}`
+    * `%{op: :delete, resource: "enrollments", id: "<enrollment id>"}`
+    * `%{op: :action, resource: "courses", id: "<course id>", action: "close-registration", params: %{}}`
 
-  Plus optional `comment:` fields per op — the AI's narrative. The executor
-  never reads them; the review surface renders them as prose.
+  Attributes, relationships and params use the names in `Hawk.Plans.Spec`. A
+  relationship's value is the id of the related record, or `nil` to clear it.
+  Keys may be atoms or strings, so ops decoded from JSON work as they are.
+
+  Each op may also have a `comment:` — the AI's narrative. The executor never
+  reads it; the review surface renders it as prose.
   """
 
   defstruct ops: [], comments: %{}, authoring_authority: nil

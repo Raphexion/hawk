@@ -9,16 +9,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- `mix hawk.validate` rejects `write(roles: [...])` for a role whose reads are
-  scoped, because that role can write rows it cannot even read. Declare the
-  role's scopes in a `write do ... end` block, or `role(name, :all)` if writing
-  every row is intended.
-- `Hawk.Multi.to_changesets/1`, and so two-phase action validation and dry-runs,
-  includes `:delete` steps and denies forbidden deletes. A handwritten writer
-  needs `change_delete/2` to be used in a validated delete step;
-  `Hawk.Writer.Resource` generates it for `delete(:default)`, delete blocks and
-  `soft_delete/1`.
-- Hawk requires Ecto and Ecto SQL 3.11 or later.
+Work through these in order when upgrading an app. Each says how to find the
+affected code, what to change, and how to check it. An app that matches none of
+the searches needs no changes.
+
+#### 1. Hawk requires Ecto and Ecto SQL 3.11 or later
+
+- **Find:** `grep -E '"(ecto|ecto_sql)":' mix.lock`
+- **Change:** if either is older, `mix deps.update ecto ecto_sql`.
+- **Check:** `mix deps.get && mix compile`.
+
+#### 2. Roles with scoped reads must declare scoped writes
+
+`mix hawk.validate` rejects `write(roles: [...])` for a role whose `read do` entry
+has `scopes:`, because that role could write rows it cannot even read.
+
+- **Find:** run `mix hawk.validate`; it fails with "write(roles: ...) lets roles
+  with scoped reads write any row" and names the roles. It stops at the first
+  policy, so repeat until it passes. `grep -rnE 'write\(roles' lib` lists the
+  candidates.
+- **Change:** replace the flat rule with a block. Start from the role's read
+  scopes, and narrow them if the role may read more than it should change:
+
+  ```elixir
+  # Before
+  read do
+    role(:school_admin, scopes: [:school_id])
+    role(:teacher, scopes: [:school_id])
+  end
+
+  write(roles: [:school_admin, :teacher])
+
+  # After
+  write do
+    role(:school_admin, scopes: [:school_id])
+    role(:teacher, scopes: [:school_id, :teacher_id])
+  end
+  ```
+
+  Every scope must be a filter that the reader declares. Use
+  `role(:name, :all)` only if that role really may write every row. If the reader
+  is not the policy's sibling `Reader`, pass `use Hawk.Policy, reader: MyReader`.
+  A filter that finds the row through its own table or its children cannot match
+  a row that does not exist yet, so it denies creates; keep a handwritten
+  `create?/1` for those.
+- **Tests:** policy tests that call `create?/1` on an empty struct now need the
+  scoped fields in the changeset, real ids, and a database. Tests that count
+  queries see one more per scoped write.
+- **Check:** `mix hawk.validate && mix test`. Add a test that the role cannot
+  create, update or delete a row outside its scope.
+
+#### 3. Validating a multi includes its delete steps
+
+`Hawk.Multi.to_changesets/1`, and so two-phase action validation and dry-runs,
+denies forbidden deletes. It raises when a delete step's writer has no
+`change_delete/2`.
+
+- **Find:** `grep -rnE 'to_changesets|build: ' lib`, then look for
+  `Hawk.Multi.delete` in those multis whose writer defines `delete/2` by hand.
+- **Change:** if the handwritten `delete/2` only authorizes and deletes, replace it
+  with `delete(:default)`. Otherwise add `change_delete/2`, returning the
+  changeset that `delete/2` would check, without deleting.
+  Code that reads the returned map now also finds the delete steps in it.
+- **Check:** a dry-run of the action succeeds for an allowed role and is denied for
+  another.
+
+#### 4. Plans run only what was reviewed
+
+- **Find:** `grep -rnE 'Plans\.(run|preview|to_multi)|Hawk\.Plan\b' lib test`
+- **Change:**
+  - `Hawk.Plans.preview/2` returns `{:ok, %{results: results, fingerprint: fingerprint}}`
+    instead of `{:ok, results}`. Store the fingerprint with the review.
+  - `Hawk.Plans.run/2` is now `run/3`; pass that fingerprint. Handle
+    `{:error, :approval, :effects_changed, results}` by previewing again and asking
+    for a new review.
+  - Ops are checked against `Hawk.Plans.Spec`. Attributes use external JSON:API
+    names, and a related record is set with `relationships: %{teacher: id}`, not
+    `attrs: %{teacher_id: id}`. Anything the spec does not offer fails with
+    `{:error, :setup, {:invalid_op, step, message}, %{}}`.
+  - An empty plan fails with `{:error, :setup, :empty_plan, %{}}`.
+  - Code that turned the string keys of decoded JSON into atoms can go.
+  - Regenerate stored manifests with `mix hawk.plans.spec`: resources that never
+    allow writes no longer list write ops.
+- **Check:** preview a plan, change a record it names, and confirm `run/3` refuses.
+
+#### Also check: handwritten ownership rules
+
+Nothing fails here, but the bug fixed in `owned_by:` (see Security) is easy to
+have in your own policies. Look for `update?/1` functions that compare only
+`Ecto.Changeset.get_field(changeset, :owner_id)` with the authority: a caller can
+take over a record by setting the owner to themselves. Compare the stored
+`context.model` as well, or use a `write do` block.
 
 ### Added
 
@@ -29,7 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `use Hawk.Policy, reader: MyReader` when the reader is not a sibling.
 - Resource facades expose `change_delete/2`, which reports whether a delete would
   be allowed without performing it.
-
+- Plans accept ops decoded from JSON as they are, set relationships, and can
+  restore or permanently delete soft-deleted records.
 - Reader and `Hawk.Reader.FilterSet` filters accept `internal: true`. Internal
   filters work for policy scopes, queries and server code, but JSON:API
   requests reject them as unknown filter keys, and OpenAPI and the plans spec
@@ -50,9 +132,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `:base` error tagged `validation: :authorization`. JSON:API action dry-runs
   answer `403` instead of approving a create or update that commit would reject,
   and LiveView forms show the denial while editing.
+- A plan commits only if its effects match the ones that were previewed.
+  Previously `Hawk.Plans.run/2` executed the plan as it was, even if the plan or
+  the data had changed after the review.
+- Plans check every op against the plans spec, as documented. Previously a plan
+  could set fields that JSON:API does not expose.
 
 ### Fixed
 
+- The plans spec lists only operations the resource offers: a `write(:never)`
+  policy and an adapter's `operations/1` now restrict it, as they do routes.
+- A plan step that runs a failing two-phase action returns
+  `{:failed_step, step, reason}` instead of raising.
 - Writer `cast` reports malformed `:binary_id` values as validation errors.
   Ecto accepts any string for them, so they used to fail in the database query.
 - `Hawk.JsonApiControllerCase` predicts create access from the request it sends

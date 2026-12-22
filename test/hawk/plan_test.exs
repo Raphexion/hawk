@@ -89,8 +89,7 @@ defmodule Hawk.PlanTest do
         })
 
       # Deserialize: reconstruct the plan from JSON. JSON keys/values come back as strings,
-      # so the ops won't be atom-keyed. The host app is responsible for atomizing
-      # the ops before passing them to Hawk.Plans (the executor expects atom-keyed ops).
+      # so the ops won't be atom-keyed. Hawk.Plans accepts them as they are.
       decoded = Jason.decode!(json)
       restored_authority = Hawk.Authority.Session.load(decoded["authoring_authority"])
       restored = Plan.new(decoded["ops"], comments: decoded["comments"], authoring_authority: restored_authority)

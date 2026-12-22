@@ -398,4 +398,6 @@ defmodule Hawk.Multi do
   defp step_result({:invalid, context}), do: {:error, {:invalid, context}}
   defp step_result({:not_authorized, context}), do: {:error, {:not_authorized, context}}
   defp step_result({:error, message}), do: {:error, {:error, message}}
+  # A two-phase action reports which of its own steps failed.
+  defp step_result({:error, step, reason, _prior_results}), do: {:error, {:failed_step, step, reason}}
 end

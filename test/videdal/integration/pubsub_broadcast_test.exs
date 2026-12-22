@@ -159,9 +159,20 @@ defmodule Videdal.Integration.PubSubBroadcastTest do
         %{op: :create, resource: "announcements", attrs: %{body: "Preview only"}}
       ])
 
-    assert {:ok, %{step_1: %Announcement{}}} = Hawk.Plans.preview(plan, Authority.system())
+    assert {:ok, %{results: %{step_1: %Announcement{}}}} = Hawk.Plans.preview(plan, Authority.system())
     refute_received %PubSub.Event{}
     refute Videdal.Repo.exists?(from(announcement in Announcement, where: announcement.body == "Preview only"))
+  end
+
+  test "a plan broadcasts when it commits, and not when its approval is stale" do
+    plan = Hawk.Plan.new([%{op: :create, resource: "announcements", attrs: %{body: "Approved"}}])
+    {:ok, %{fingerprint: fingerprint}} = Hawk.Plans.preview(plan, Authority.system())
+
+    assert {:error, :approval, :effects_changed, _} = Hawk.Plans.run(plan, Authority.system(), "stale")
+    refute_received %PubSub.Event{}
+
+    assert {:ok, _results} = Hawk.Plans.run(plan, Authority.system(), fingerprint)
+    assert_received %PubSub.Event{}
   end
 
   test "an unauthorized write does not broadcast" do

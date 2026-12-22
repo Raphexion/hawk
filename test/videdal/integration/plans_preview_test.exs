@@ -34,7 +34,7 @@ defmodule Videdal.Integration.PlansPreviewTest do
 
     {:ok, effects} = Plans.preview(plan, @authority)
 
-    assert effects.step_1.name == "Updated"
+    assert effects.results.step_1.name == "Updated"
 
     reloaded = Repo.get!(Videdal.School, school.id)
     assert reloaded.name == "Original"
@@ -58,7 +58,8 @@ defmodule Videdal.Integration.PlansPreviewTest do
         %{op: :create, resource: "preview-schools", attrs: %{name: "Committed School"}}
       ])
 
-    {:ok, _effects} = Plans.run(plan, @authority)
+    {:ok, %{fingerprint: fingerprint}} = Plans.preview(plan, @authority)
+    {:ok, _results} = Plans.run(plan, @authority, fingerprint)
 
     [school] = Repo.all(Videdal.School)
     assert school.name == "Committed School"

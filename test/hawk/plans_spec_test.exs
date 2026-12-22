@@ -64,18 +64,13 @@ defmodule Hawk.Plans.SpecTest do
       assert close.params == %{}
     end
 
-    test "omits action ops when actions are disabled" do
-      # CourseCatalog has writer enabled but no actions module
+    test "omits write and action ops when the policy never allows writes" do
       spec = Spec.spec([Videdal.CourseCatalog])
 
       catalog = spec.resources["course-catalog"]
       kinds = Enum.map(catalog.ops, & &1.op)
 
-      assert :read in kinds
-      assert :create in kinds
-      assert :update in kinds
-      assert :delete in kinds
-      refute :action in kinds
+      assert kinds == [:read]
     end
 
     test "omits resources with json_api disabled entirely" do

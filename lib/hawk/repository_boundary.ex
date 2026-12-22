@@ -30,7 +30,35 @@ defmodule Hawk.RepositoryBoundary do
   @type broadcast_capture ::
           {:owner, [deferred_broadcast()]} | {:nested, [deferred_broadcast()]}
 
+  @typedoc "A completed write: the operation, the prior record, its changeset and the result."
+  @type write :: {:insert | :update | :delete, struct(), Changeset.t(), struct()}
+
   @deferred_broadcasts_key {__MODULE__, :deferred_broadcasts}
+  @captured_writes_key {__MODULE__, :captured_writes}
+
+  # Runs `fun` and also returns the writes that crossed the boundary, oldest first.
+  @doc false
+  @spec capture_writes((-> result)) :: {result, [write()]} when result: term()
+  def capture_writes(fun) when is_function(fun, 0) do
+    outer = Process.put(@captured_writes_key, [])
+
+    try do
+      {fun.(), captured_writes()}
+    after
+      inner = Process.delete(@captured_writes_key)
+      if outer, do: Process.put(@captured_writes_key, inner ++ outer)
+    end
+  end
+
+  @doc false
+  @spec captured_writes() :: [write()]
+  def captured_writes, do: @captured_writes_key |> Process.get([]) |> Enum.reverse()
+
+  defp capture_write(write) do
+    with writes when is_list(writes) <- Process.get(@captured_writes_key) do
+      Process.put(@captured_writes_key, [write | writes])
+    end
+  end
 
   @doc false
   def capturing_broadcasts? do
@@ -197,6 +225,7 @@ defmodule Hawk.RepositoryBoundary do
   defp normalize_repo_result({:ok, model}, context, operation, opts) do
     model = preserve_loaded_relations(context, model, operation)
 
+    capture_write({operation, context.model, context.changeset, model})
     audit(context, operation, model, opts)
     {:ok, model}
   end

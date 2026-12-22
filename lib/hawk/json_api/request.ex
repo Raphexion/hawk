@@ -83,7 +83,7 @@ defmodule Hawk.JsonApi.Request do
   def validate_document!(params, model, capability, opts \\ [])
       when capability in [:creatable, :updatable] do
     data = request_data!(params)
-    json_api = Schema.metadata(model, Keyword.get(opts, :presentation))
+    json_api = resource_metadata(model, opts)
 
     validate_type!(data, json_api.type)
     validate_update_identity!(data, capability, opts)
@@ -111,7 +111,7 @@ defmodule Hawk.JsonApi.Request do
   """
   def attributes(params, model, capability, opts \\ [])
       when capability in [:creatable, :updatable] do
-    json_api = Schema.metadata(model, Keyword.get(opts, :presentation))
+    json_api = resource_metadata(model, opts)
     allowed = Map.fetch!(json_api, capability)
     data = Map.get(params, "data", %{})
 
@@ -170,6 +170,15 @@ defmodule Hawk.JsonApi.Request do
   end
 
   defp reserved_query_parameter?(name), do: Regex.match?(~r/^[a-z]+$/, name)
+
+  # Plans pick a resource by type, so they pass its own adapter as `:json_api`:
+  # two resources can present the same model differently.
+  defp resource_metadata(model, opts) do
+    case Keyword.fetch(opts, :json_api) do
+      {:ok, adapter} -> Schema.metadata(adapter)
+      :error -> Schema.metadata(model, Keyword.get(opts, :presentation))
+    end
+  end
 
   defp request_data!(params) do
     case Map.get(params, "data") do

@@ -7,20 +7,19 @@ defmodule Hawk.Plans.Spec do
   paths and operations, `Hawk.Plans.Spec` projects the same surface to
   resource-shaped plan ops an AI can compose into a batch and a human can review.
 
-  The spec lists, per resource (by JSON:API `type`), the ops an authority can
-  perform:
+  The spec lists, per resource (by JSON:API `type`), the ops a plan can use:
 
     * `:read` — with the reader's filters and sorts, for finding affected records
     * `:create` / `:update` / `:delete` — with creatable/updatable attrs and
-      relationships (by external name, with `:source` and `:doc`)
+      relationships by external name. In a plan, a relationship's value is the id
+      of the related record, or null.
     * `:action` — one per declared action, with name, doc, and params (the
       JSON:API `meta` wrapper already unwrapped)
 
-  Capability filtering mirrors OpenAPI: resources with `json_api: false` are
-  omitted, write ops are omitted when `writer` is disabled, action ops are
-  omitted when `actions` is disabled. The executor validates plan ops against
-  this spec, so authoring and execution read from the same symmetric surface —
-  no drift.
+  The ops are the ones `Hawk.JsonApi.Routes` generates routes for: resources with
+  `json_api: false` are omitted, a `write(:never)` policy leaves only `:read`, and
+  an adapter's `operations/1` restricts them further. `Hawk.Plans` rejects any op,
+  attribute, relationship or param that is not in this spec.
 
   """
 
@@ -38,7 +37,8 @@ defmodule Hawk.Plans.Spec do
     resources
     |> Enum.map(&normalize_resource/1)
     |> Enum.reject(&is_nil/1)
-    |> Map.new(fn resource -> {resource.json_api.type, resource_ops(resource)} end)
+    # The first resource with a type wins, as in `Hawk.Plans.Registry`.
+    |> Enum.reduce(%{}, &Map.put_new(&2, &1.json_api.type, resource_ops(&1)))
     |> then(fn resources_map -> %{resources: resources_map} end)
   end
 
@@ -55,28 +55,31 @@ defmodule Hawk.Plans.Spec do
             resource: module,
             reader: module.__hawk_resource__(:reader),
             json_api: Schema.metadata(json_api),
-            capabilities: module.__hawk_resource__(:capabilities),
             identity: module.__hawk_resource__(:identity)
           }
       end
     end
   end
 
+  # The ops a plan may use on one resource facade.
   @doc false
-  def resource_ops(resource) do
-    ops = []
+  @spec operations(module()) :: [map()]
+  def operations(module) do
+    case normalize_resource(module) do
+      nil -> []
+      resource -> resource_ops(resource).ops
+    end
+  end
 
-    ops = ops ++ [read_op(resource)]
-
-    # The writer is a required sibling for every Hawk resource, so write ops
-    # are always part of the plan surface; the reviewer's policy gates them at
-    # execution time.
-    ops = ops ++ [create_op(resource), update_op(resource), delete_op()]
+  defp resource_ops(resource) do
+    routes = resource.resource |> Hawk.JsonApi.Routes.routes() |> MapSet.new(& &1.action)
 
     ops =
-      if resource.capabilities.actions,
-        do: ops ++ action_ops(resource),
-        else: ops
+      if(:index in routes or :show in routes, do: [read_op(resource)], else: []) ++
+        if(:create in routes, do: [create_op(resource)], else: []) ++
+        if(:update in routes, do: [update_op(resource)], else: []) ++
+        if(:delete in routes, do: [delete_op()], else: []) ++
+        if(:action in routes, do: action_ops(resource), else: [])
 
     %{
       type: resource.json_api.type,
