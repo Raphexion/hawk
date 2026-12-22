@@ -150,7 +150,9 @@ updating it to belong to themselves.
 
 - **Find:** `grep -rn 'def update?' lib`. The bug is there if the function takes the
   owner or parent id only from the changeset (`get_field`, `fetch_field`), also when
-  it then looks that parent up with `Repo.exists?`.
+  it then looks that parent up with `Repo.exists?`. Follow any helper it calls.
+  It cannot be exploited while the writer's `update` never casts that id, but
+  nothing then warns whoever adds the cast later.
 - **Change:** if the function checks the same thing as the role's read scopes, replace
   all the handwritten `create?/1`, `update?/1`, `delete?/1`, `restore?/1` and
   `hard_delete?/1` with a `write do` block naming those scopes. `:system` may always
@@ -236,6 +238,7 @@ updating it to belong to themselves.
   the cursor.
 - Member GETs honor `include` for both UUIDs and short IDs, applying related
   reader policies, nested includes, visibility rules, and sparse fieldsets.
+  A `show/2` override that added this in your controllers can go.
 - Collection GETs and to-one related-resource endpoints load relationships
   omitted from the parent's sparse fieldset when they are included or
   requested, instead of silently returning no related resource.
