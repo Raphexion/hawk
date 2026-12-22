@@ -51,6 +51,13 @@ defmodule Videdal.Courses.WriterTest do
     assert {:not_authorized, _} = Courses.update(course, %{teacher_id: foreign.id}, authority)
   end
 
+  test "update rejects blank required fields" do
+    course = insert(:course)
+
+    assert {:invalid, context} = Courses.update(course, %{title: "", teacher_id: nil}, Authority.system())
+    assert [:teacher_id, :title] = context.changeset.errors |> Keyword.keys() |> Enum.sort()
+  end
+
   test "delete rejects unauthorized authorities before persistence" do
     school = insert(:school)
     teacher = insert(:teacher, school_id: school.id)
