@@ -3,10 +3,6 @@ defmodule Videdal.Grades.Writer do
   Writer pipeline module for the Videdal `Grades` resource.
   """
 
-  alias Hawk.MutationContext
-  alias Hawk.RepositoryBoundary
-  alias Videdal.{Grade, Grades.Policy, Repo}
-
   use Hawk.Writer.Resource,
     model: Videdal.Grade,
     repo: Videdal.Repo,
@@ -21,9 +17,5 @@ defmodule Videdal.Grades.Writer do
     cast([:score, :school_id, :student_id, :course_id])
   end
 
-  def delete(%Grade{} = grade, authority) do
-    MutationContext.delete(grade, authority)
-    |> MutationContext.validate_policy(&Policy.delete?/1)
-    |> RepositoryBoundary.delete(Repo)
-  end
+  delete(:default)
 end

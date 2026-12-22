@@ -400,6 +400,10 @@ defmodule Hawk.Resource do
       @spec change_update(struct(), map(), Hawk.Authority.t()) :: Ecto.Changeset.t()
       def change_update(model, attrs, authority),
         do: Hawk.Resource.call_writer_change(unquote(writer), :change_update, [model, attrs, authority])
+
+      @spec change_delete(struct(), Hawk.Authority.t()) :: Ecto.Changeset.t()
+      def change_delete(model, authority),
+        do: Hawk.Resource.call_writer_change(unquote(writer), :change_delete, [model, authority])
     end
   end
 

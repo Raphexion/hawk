@@ -184,12 +184,11 @@ defmodule Hawk.Multi do
   Validates every declarable step without committing, returning a map of
   step name to non-persisting changeset.
 
-  This is the validate phase of a multi: each `:create`/`:update` step is run
-  through its resource facade's `change_create/2` / `change_update/3`, which
+  This is the validate phase of a multi: each step is run through its resource
+  facade's `change_create/2`, `change_update/3` or `change_delete/2`, which
   build a changeset with `action: :validate` and run the writer pipeline
-  (including the policy `create?/update?` check) without crossing the
-  repository boundary. `:delete` steps have no changeset to validate and are
-  omitted from the result; their policy gate runs at commit.
+  (including the policy check) without crossing the repository boundary. A
+  `:delete` step's changeset reports whether the delete would be allowed.
 
   A multi containing `:action` or `:run` steps cannot be validated without
   committing — those ops' effects depend on execution (see `run/3`'s dry-run
@@ -222,7 +221,8 @@ defmodule Hawk.Multi do
           Map.put(acc, step.name, changeset)
 
         :delete ->
-          acc
+          validate_form_contract!(step.resource, :change_delete, 2, :delete)
+          Map.put(acc, step.name, step.resource.change_delete(step.model, step.authority))
 
         op when op in [:action, :run] ->
           raise ArgumentError,
@@ -238,7 +238,7 @@ defmodule Hawk.Multi do
       raise ArgumentError,
             "Hawk.Multi.to_changesets/1 cannot validate a #{inspect(op)} step for " <>
               "#{inspect(resource)}: the facade does not expose #{function}/#{arity}. " <>
-              "A multi :create/:update step is only validatable when its writer is a " <>
+              "A multi step is only validatable when its writer is a " <>
               "Hawk.Writer.Resource (or otherwise defines #{function}/#{arity}); " <>
               "a resource with a hand-written writer that omits the form boundary " <>
               "is run-only in a multi."

@@ -294,6 +294,12 @@ defmodule Hawk.Writer.Resource do
     context = quote_delete_context(block, initial, policy, :delete?)
 
     quote do
+      @spec change_delete(struct(), Hawk.Authority.t()) :: Ecto.Changeset.t()
+      def change_delete(model, authority) do
+        unquote(context)
+        |> Hawk.Writer.changeset()
+      end
+
       @spec delete(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
       def delete(model, authority) do
         unquote(context)
@@ -315,6 +321,12 @@ defmodule Hawk.Writer.Resource do
     hard_delete_context = quote_delete_context(block, hard_delete_initial, policy, :hard_delete?)
 
     quote do
+      @spec change_delete(struct(), Hawk.Authority.t()) :: Ecto.Changeset.t()
+      def change_delete(model, authority) do
+        unquote(delete_context)
+        |> Hawk.Writer.changeset()
+      end
+
       @spec delete(struct(), Hawk.Authority.t()) :: Hawk.Result.t(struct())
       def delete(model, authority) do
         unquote(delete_context)

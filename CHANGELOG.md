@@ -7,7 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- `Hawk.Multi.to_changesets/1`, and so two-phase action validation and dry-runs,
+  includes `:delete` steps and denies forbidden deletes. A handwritten writer
+  needs `change_delete/2` to be used in a validated delete step;
+  `Hawk.Writer.Resource` generates it for `delete(:default)`, delete blocks and
+  `soft_delete/1`.
+
 ### Added
+
+- Resource facades expose `change_delete/2`, which reports whether a delete would
+  be allowed without performing it.
 
 - Reader and `Hawk.Reader.FilterSet` filters accept `internal: true`. Internal
   filters work for policy scopes, queries and server code, but JSON:API

@@ -188,7 +188,7 @@ defmodule Hawk.MultiTest do
       assert count == 0
     end
 
-    test "omits delete steps (no changeset to validate)" do
+    test "reports whether delete steps would be allowed" do
       course = insert(:course)
 
       multi =
@@ -198,7 +198,12 @@ defmodule Hawk.MultiTest do
 
       changesets = Multi.to_changesets(multi)
       assert Map.has_key?(changesets, :course)
-      refute Map.has_key?(changesets, :gone)
+      assert changesets.gone.valid?
+
+      student = Hawk.Authority.new(:student, 1, scopes: %{school_id: course.school_id})
+      denied = Multi.new() |> Multi.delete(:gone, Videdal.Courses, course, student) |> Multi.to_changesets()
+      assert {_message, [validation: :authorization]} = denied.gone.errors[:base]
+      assert Repo.get(Videdal.Course, course.id)
     end
 
     test "raises for :run steps (run-only multis cannot be live-validated)" do
