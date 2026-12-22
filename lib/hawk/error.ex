@@ -26,6 +26,14 @@ defmodule Hawk.Error do
   end
 
   @doc """
+  Builds a `401 Not authenticated` error.
+  """
+  @spec unauthenticated(String.t()) :: t()
+  def unauthenticated(detail) when is_binary(detail) do
+    %__MODULE__{status: 401, code: :not_authenticated, title: "Not authenticated", detail: detail}
+  end
+
+  @doc """
   Builds a `403 Not authorized` error.
   """
   @spec not_authorized(String.t()) :: t()

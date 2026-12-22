@@ -102,5 +102,7 @@ plug Hawk.PhoenixAuth,
 
 `Hawk.Authority.Plug` / `Hawk.Authority.Session` are lower-level generic helpers
 for apps that are not using the phx.gen.auth scope shape. JSON:API controllers
-read their `:hawk_authority` assign directly. Missing authority falls back to
-readonly public access, not system access.
+read their `:hawk_authority` assign directly. A request without one gets readonly
+public access if the controller or query route declares `public: true`, and a
+`401` otherwise. It never gets system access. Both plugs assign the public
+authority to visitors, so behind them the resource policy decides.

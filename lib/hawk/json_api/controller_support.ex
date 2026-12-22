@@ -14,6 +14,7 @@ defmodule Hawk.JsonApi.ControllerSupport do
       {:error, status, body} -> json(conn, status, body)
     end
   rescue
+    _error in Hawk.JsonApi.MissingAuthorityError -> unauthenticated(conn)
     error in ArgumentError -> json(conn, 400, bad_request(presentation(conn), error.message))
     # Ecto and its adapter validate typed operands, including custom filters.
     # The exception message contains the full query and policy values, so it
@@ -21,8 +22,16 @@ defmodule Hawk.JsonApi.ControllerSupport do
     _error in Ecto.Query.CastError -> json(conn, 400, bad_request(presentation(conn), "invalid filter value"))
   end
 
-  def authority!(%{assigns: %{hawk_authority: authority}}, _public?), do: authority
+  def authority!(%{assigns: %{hawk_authority: %Hawk.Authority{} = authority}}, _public?), do: authority
   def authority!(_conn, true), do: Hawk.Authority.public()
+  def authority!(_conn, _public?), do: raise(Hawk.JsonApi.MissingAuthorityError)
+
+  # Hawk does not know the host's authentication scheme, so the host adds any
+  # www-authenticate header.
+  defp unauthenticated(conn) do
+    error = Hawk.Error.unauthenticated("Authentication is required.")
+    json(conn, error.status, Hawk.Errors.to_json_api(presentation(conn), error))
+  end
 
   def request_context(conn), do: %{locale: request_locale(conn)}
 

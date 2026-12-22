@@ -93,6 +93,20 @@ denies forbidden deletes. It raises when a delete step's writer has no
     allow writes no longer list write ops.
 - **Check:** preview a plan, change a record it names, and confirm `run/3` refuses.
 
+#### 5. JSON:API requests without an authority get a `401`
+
+A controller or `hawk_query` route that is not `public: true` used to crash with a
+`500` when `conn.assigns.hawk_authority` was missing.
+
+- **Find:** pipelines that reach Hawk controllers without `Hawk.PhoenixAuth`,
+  `Hawk.Authority.Plug`, `Hawk.Token.BearerPlug` or an equivalent plug. Those
+  plugs always assign an authority or answer themselves, so most apps need no
+  change.
+- **Change:** add the plug, or declare `public: true` if visitors may use the
+  endpoint. A visitor's own `401` handling stays in your plug: Hawk sends no
+  `www-authenticate` header.
+- **Check:** request the endpoint without credentials.
+
 #### Also check: handwritten ownership rules
 
 Nothing fails here, but the bug fixed in `owned_by:` (see Security) is easy to
@@ -144,6 +158,8 @@ take over a record by setting the owner to themselves. Compare the stored
   policy and an adapter's `operations/1` now restrict it, as they do routes.
 - A plan step that runs a failing two-phase action returns
   `{:failed_step, step, reason}` instead of raising.
+- A JSON:API request without an authority answers `401` instead of crashing,
+  unless the endpoint is public.
 - Writer `cast` reports malformed `:binary_id` values as validation errors.
   Ecto accepts any string for them, so they used to fail in the database query.
 - `Hawk.JsonApiControllerCase` predicts create access from the request it sends

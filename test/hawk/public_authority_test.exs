@@ -17,6 +17,9 @@ defmodule Hawk.PublicAuthorityTest do
   alias Hawk.Authority
   alias Videdal.Controllers.PublicCoursesController
 
+  # `conn/0` assigns the public authority; this one has none.
+  defp bare_conn, do: Plug.Test.conn("get", "/")
+
   test "public authority is readonly and not system privileged" do
     authority = Authority.public()
 
@@ -34,12 +37,36 @@ defmodule Hawk.PublicAuthorityTest do
   test "public controller actions can read without an assigned authority" do
     insert(:course, title: "Math")
 
-    conn = PublicCoursesController.index(conn(), %{})
+    conn = PublicCoursesController.index(bare_conn(), %{})
 
     assert conn.status == 200
     [data] = resp(conn).data
     assert data.type == "courses"
     assert data.attributes.title == "Math"
+  end
+
+  test "a non-public controller answers 401 on every action without an authority" do
+    alias Videdal.Controllers.AuthenticatedCoursesController, as: Controller
+
+    id = Ecto.UUID.generate()
+    member = %{"id" => id}
+
+    for {action, params} <- [
+          index: %{},
+          show: member,
+          create: %{},
+          update: member,
+          delete: member,
+          relationship: Map.put(member, "relationship", "teacher"),
+          related: Map.put(member, "relationship", "teacher"),
+          hawk_action: Map.merge(member, %{"action" => "close-registration", "meta" => %{}})
+        ],
+        conn <- [bare_conn(), Plug.Conn.assign(bare_conn(), :hawk_authority, nil)] do
+      conn = apply(Controller, action, [conn, params])
+
+      assert {action, conn.status} == {action, 401}
+      assert [%{status: "401", code: "not_authenticated"}] = resp(conn).errors
+    end
   end
 
   test "public controller actions still reject writes through readonly authority" do
