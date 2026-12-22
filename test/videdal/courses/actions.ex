@@ -5,11 +5,9 @@ defmodule Videdal.Courses.Actions do
 
   use Hawk.Actions
 
-  import Ecto.Query
-
   alias Ecto.Changeset
-  alias Hawk.{MutationContext, RepositoryBoundary, Result, Writer}
-  alias Videdal.{Course, Enrollment, Repo}
+  alias Hawk.{MutationContext, RepositoryBoundary, Writer}
+  alias Videdal.{Course, Enrollments, Repo}
   alias Videdal.Courses.Policy
 
   action("open-registration",
@@ -92,47 +90,32 @@ defmodule Videdal.Courses.Actions do
     end
   end
 
+  # Every write goes through a policy-checked boundary, and any failure rolls
+  # back the enrollments that were already updated.
   defp finalize_registration(context) do
     Repo.transaction(fn ->
-      enrollments = list_enrollments(context.model.id)
-
-      with :ok <- update_enrollments(enrollments, context.model),
+      with :ok <- finalize_enrollments(context.model, context.authority),
            {:ok, course} <- close_course(context) do
-        {:ok, course}
+        course
       else
-        {:error, %Changeset{} = changeset} ->
-          {:invalid, %{context | changeset: changeset, error: :invalid}}
-
-        {:error, message} when is_binary(message) ->
-          Result.error(message)
-
-        other ->
-          other
+        failure -> Repo.rollback(failure)
       end
     end)
-    |> unwrap_transaction()
+    |> case do
+      {:ok, course} -> {:ok, course}
+      {:error, failure} -> failure
+    end
   end
 
-  defp list_enrollments(course_id) do
-    from(enrollment in Enrollment,
-      where: enrollment.course_id == ^course_id,
-      order_by: [asc: enrollment.enrolled_on, asc: enrollment.id]
-    )
-    |> Repo.all()
-  end
-
-  defp update_enrollments(enrollments, course) do
-    enrollments
+  defp finalize_enrollments(course, authority) do
+    [authority: authority, filter: %{course_id: course.id}]
+    |> Enrollments.all()
+    |> Enum.sort_by(&{&1.enrolled_on && Date.to_gregorian_days(&1.enrolled_on), &1.id})
     |> Enum.with_index()
     |> Enum.reduce_while(:ok, fn {enrollment, index}, :ok ->
-      status = enrollment_status(index, course)
-
-      enrollment
-      |> Changeset.change(%{registration_status: status})
-      |> Repo.update()
-      |> case do
+      case Enrollments.Writer.finalize(enrollment, enrollment_status(index, course), authority) do
         {:ok, _enrollment} -> {:cont, :ok}
-        {:error, reason} -> {:halt, {:error, reason}}
+        failure -> {:halt, failure}
       end
     end)
   end
@@ -140,7 +123,7 @@ defmodule Videdal.Courses.Actions do
   defp close_course(context) do
     MutationContext.update(context.model, %{registration_state: "closed"}, context.authority)
     |> Writer.cast([:registration_state])
-    |> MutationContext.mark_policy_validated()
+    |> MutationContext.validate_policy(&Policy.update?/1)
     |> RepositoryBoundary.update(Repo)
   end
 
@@ -157,8 +140,6 @@ defmodule Videdal.Courses.Actions do
     |> Changeset.validate_number(:seat_count, greater_than_or_equal_to: 0)
     |> Changeset.validate_number(:waitlist_count, greater_than_or_equal_to: 0)
   end
-
-  defp unwrap_transaction({:ok, result}), do: result
 
   # Two-phase action: create a grade and rename the course in one transaction.
   # `build: true` opts into the generated `submit_grade_change/3` (validate)
