@@ -11,11 +11,14 @@ defmodule Videdal.Courses.Writer do
   create do
     cast([:title, :school_id, :teacher_id])
     validate_required([:title, :school_id, :teacher_id])
+    # The policy scopes the course itself; this checks the teacher it points at.
+    authorize_relationships([:teacher])
     validate(&reject_reserved_title/1)
   end
 
   update do
     cast([:title, :school_id, :teacher_id])
+    authorize_relationships([:teacher])
     validate(&reject_reserved_title/1)
   end
 

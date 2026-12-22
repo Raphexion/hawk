@@ -11,10 +11,14 @@ defmodule Videdal.Enrollments.Writer do
   create do
     cast([:school_id, :student_id, :course_id, :enrolled_on])
     validate_required([:school_id, :student_id, :course_id])
+    # The policy scopes the enrollment itself; this checks the records it points at.
+    authorize_relationships([:student, :course])
   end
 
+  # An enrollment stays with its student.
   update do
-    cast([:school_id, :student_id, :course_id, :enrolled_on])
+    cast([:school_id, :course_id, :enrolled_on])
+    authorize_relationships([:course])
   end
 
   delete(:default)

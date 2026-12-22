@@ -47,6 +47,19 @@ defmodule Videdal.Enrollments.WriterTest do
     assert updated.enrolled_on == ~D[2026-01-01]
   end
 
+  test "enrollments cannot point at another school's student or course" do
+    school = insert(:school)
+    student = insert(:student, school_id: school.id)
+    course = insert(:course, school_id: school.id)
+    enrollment = insert(:enrollment, school_id: school.id, student_id: student.id, course_id: course.id)
+    authority = Authority.new(:school_admin, 1, scopes: %{school_id: school.id})
+    attrs = %{school_id: school.id, student_id: student.id, course_id: course.id}
+
+    assert {:not_authorized, _} = Enrollments.create(%{attrs | student_id: insert(:student).id}, authority)
+    assert {:not_authorized, _} = Enrollments.create(%{attrs | course_id: insert(:course).id}, authority)
+    assert {:not_authorized, _} = Enrollments.update(enrollment, %{course_id: insert(:course).id}, authority)
+  end
+
   test "delete rejects unauthorized authorities before persistence" do
     school = insert(:school)
     student = insert(:student, school_id: school.id)

@@ -173,11 +173,11 @@ defmodule Hawk.MultiTest do
       assert changesets.course.changes.title == "Science"
     end
 
-    test "does not touch the repo" do
+    test "writes nothing" do
       course = insert(:course)
 
-      {changesets, count} =
-        count_queries(fn ->
+      {changesets, queries} =
+        capture_queries(fn ->
           Multi.to_changesets(
             Multi.new()
             |> Multi.update(:course, Videdal.Courses, course, %{title: "Science"}, @authority)
@@ -185,7 +185,10 @@ defmodule Hawk.MultiTest do
         end)
 
       assert Map.has_key?(changesets, :course)
-      assert count == 0
+      # Only the check that the course's teacher is accessible.
+      assert [query] = queries
+      assert query =~ "SELECT"
+      assert Repo.reload!(course).title == course.title
     end
 
     test "reports whether delete steps would be allowed" do

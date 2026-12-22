@@ -448,12 +448,7 @@ defmodule Hawk.LiveViewTest do
   end
 
   test "assign_edit_form assigns a keyed validation form and update fields for an existing model" do
-    course = %Course{
-      id: @course_id,
-      title: "Math",
-      school_id: @school_id,
-      teacher_id: @teacher_id
-    }
+    course = insert(:course, title: "Math")
 
     socket = CourseIndexLive.assign_edit_form(socket(), course, Authority.system())
 

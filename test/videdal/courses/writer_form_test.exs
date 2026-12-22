@@ -1,9 +1,9 @@
 defmodule Videdal.Courses.WriterFormTest do
-  use ExUnit.Case, async: true
+  use Videdal.DatabaseCase, async: true
 
   alias Ecto.Changeset
   alias Hawk.Authority
-  alias Videdal.{Course, Courses}
+  alias Videdal.Courses
   alias Videdal.Courses.Writer
 
   test "change_create returns a non-persisting changeset with live validation errors" do
@@ -15,8 +15,7 @@ defmodule Videdal.Courses.WriterFormTest do
   end
 
   test "change_create uses the same casting and validation as create" do
-    school_id = Ecto.UUID.generate()
-    teacher_id = Ecto.UUID.generate()
+    %{id: teacher_id, school_id: school_id} = insert(:teacher)
 
     changeset =
       Writer.change_create(
@@ -31,17 +30,13 @@ defmodule Videdal.Courses.WriterFormTest do
   end
 
   test "change_update returns a non-persisting changeset for an existing model" do
-    course = %Course{
-      id: Ecto.UUID.generate(),
-      title: "Math",
-      school_id: Ecto.UUID.generate(),
-      teacher_id: Ecto.UUID.generate()
-    }
+    course = insert(:course, title: "Math")
 
     changeset = Writer.change_update(course, %{"title" => "History"}, Authority.system())
 
     assert %Changeset{action: :validate, valid?: true} = changeset
     assert changeset.data == course
+    assert Repo.reload!(course).title == "Math"
     assert Changeset.get_change(changeset, :title) == "History"
   end
 

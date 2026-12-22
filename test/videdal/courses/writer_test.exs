@@ -39,6 +39,18 @@ defmodule Videdal.Courses.WriterTest do
     assert updated.teacher_id == other_teacher.id
   end
 
+  test "courses cannot be given another school's teacher" do
+    school = insert(:school)
+    teacher = insert(:teacher, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: teacher.id)
+    foreign = insert(:teacher)
+    authority = Authority.new(:school_admin, 1, scopes: %{school_id: school.id})
+    attrs = %{title: "Math", school_id: school.id, teacher_id: foreign.id}
+
+    assert {:not_authorized, _} = Courses.create(attrs, authority)
+    assert {:not_authorized, _} = Courses.update(course, %{teacher_id: foreign.id}, authority)
+  end
+
   test "delete rejects unauthorized authorities before persistence" do
     school = insert(:school)
     teacher = insert(:teacher, school_id: school.id)
