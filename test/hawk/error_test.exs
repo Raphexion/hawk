@@ -150,4 +150,18 @@ defmodule Hawk.ErrorTest do
              ]
            }
   end
+
+  test "error messages can name a list of values" do
+    context =
+      %Videdal.Course{}
+      |> Hawk.MutationContext.create(%{}, Hawk.Authority.system())
+      |> Hawk.MutationContext.add_error(:title, "must be one of %{values} (%{type})",
+        values: [:draft, "open", 3],
+        type: {:array, :string},
+        unused: %{a: self()}
+      )
+
+    assert Hawk.Errors.to_live_view({:invalid, context}) ==
+             {:error, %{title: ["must be one of draft, open, 3 ({:array, :string})"]}}
+  end
 end

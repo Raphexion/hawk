@@ -207,6 +207,9 @@ updating it to belong to themselves.
   policy and an adapter's `operations/1` now restrict it, as they do routes.
 - A plan step that runs a failing two-phase action returns
   `{:failed_step, step, reason}` instead of raising.
+- Validation errors whose details contain a list, such as those of
+  `Ecto.Changeset.unsafe_validate_unique/4` on several fields, no longer crash
+  JSON:API responses and LiveView error maps. Code that rewrote such errors can go.
 - Related-collection endpoints, such as `/courses/:id/grades`, page through the
   related reader itself. Rows with equal sort values no longer repeat or go
   missing between pages, and totals count by the resource's own identity.

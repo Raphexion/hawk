@@ -72,13 +72,18 @@ defmodule Hawk.Errors do
     end)
   end
 
-  defp interpolate(message, opts) do
+  @doc false
+  # Converts only the values the message names: the other opts may hold any term.
+  def interpolate(message, opts) do
     Enum.reduce(opts, message, fn {key, value}, acc ->
-      String.replace(acc, "%{#{key}}", stringify_interpolation(value))
+      placeholder = "%{#{key}}"
+      if String.contains?(acc, placeholder), do: String.replace(acc, placeholder, display(value)), else: acc
     end)
   end
 
-  defp stringify_interpolation(value) do
+  defp display(values) when is_list(values), do: Enum.map_join(values, ", ", &display/1)
+
+  defp display(value) do
     to_string(value)
   rescue
     Protocol.UndefinedError -> inspect(value)

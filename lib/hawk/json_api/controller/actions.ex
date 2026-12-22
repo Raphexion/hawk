@@ -168,7 +168,7 @@ defmodule Hawk.JsonApi.Controller.Actions do
 
   defp step_errors({step, changeset}) do
     changeset
-    |> Ecto.Changeset.traverse_errors(&error_detail/1)
+    |> Ecto.Changeset.traverse_errors(fn {message, opts} -> Hawk.Errors.interpolate(message, opts) end)
     |> Enum.flat_map(fn {field, messages} ->
       Enum.map(
         messages,
@@ -180,15 +180,6 @@ defmodule Hawk.JsonApi.Controller.Actions do
           source: %{pointer: "/data/#{step}/#{field}"}
         }
       )
-    end)
-  end
-
-  defp error_detail({message, opts}) do
-    # Interpolate only what the message uses: other opts may hold terms, such as
-    # composite Ecto types, that cannot be converted to a string.
-    Enum.reduce(opts, message, fn {key, value}, acc ->
-      placeholder = "%{#{key}}"
-      if String.contains?(acc, placeholder), do: String.replace(acc, placeholder, to_string(value)), else: acc
     end)
   end
 
