@@ -25,9 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Policy `owned_by:` checks the stored owner as well as the resulting one on
   every write except create. Previously a caller could take over another
   owner's record by setting the owner field to themselves in the same update.
+- Validating a write the policy denies now returns an invalid changeset, with a
+  `:base` error tagged `validation: :authorization`. JSON:API action dry-runs
+  answer `403` instead of approving a create or update that commit would reject,
+  and LiveView forms show the denial while editing.
 
 ### Fixed
 
+- A failed step in a two-phase action answers `403`, `422` or a sanitized `500`
+  over JSON:API instead of crashing. Validation errors use the same
+  `/data/<step>/<field>` pointers as a dry-run. LiveView shows the step's own
+  error messages instead of an inspected internal term.
 - Reader cursors preserve nullable sort values and explicit NULL ordering,
   including ties between NULL values, so following a cursor does not skip rows.
 - JSON:API returns a sanitized `400` for invalid typed filter operands,

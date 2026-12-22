@@ -20,12 +20,23 @@ defmodule Hawk.Writer do
   The default `:validate` action follows Phoenix LiveView conventions: invalid
   changesets render errors while the form is being edited, without crossing the
   repository boundary.
+
+  A denied write also yields an invalid changeset: it carries a `:base` error
+  tagged `validation: :authorization`, so validation never approves a write that
+  the policy would reject on commit.
   """
   @spec changeset(MutationContext.t(), atom()) :: Changeset.t()
-  def changeset(%MutationContext{changeset: %Changeset{} = changeset}, action \\ :validate)
+  def changeset(%MutationContext{changeset: %Changeset{}} = context, action \\ :validate)
       when is_atom(action) do
-    %{changeset | action: action}
+    %{put_authorization_error(context) | action: action}
   end
+
+  defp put_authorization_error(%MutationContext{error: :not_authorized, changeset: %{valid?: true}} = context) do
+    detail = Map.fetch!(context.meta, :authorization_error).detail
+    Changeset.add_error(context.changeset, :base, detail, validation: :authorization)
+  end
+
+  defp put_authorization_error(%MutationContext{changeset: changeset}), do: changeset
 
   @doc """
   Adds default attrs with put-if-missing semantics.

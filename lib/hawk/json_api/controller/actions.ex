@@ -55,10 +55,28 @@ defmodule Hawk.JsonApi.Controller.Actions do
         primary = primary_result(results, resource.__hawk_resource__(:model))
         respond({:ok, primary}, conn, resource, model_module(existing), 200)
 
+      {:error, step, reason, _prior_results} ->
+        respond_failed_step(conn, resource, existing, step, reason)
+
       result ->
         respond(result, conn, resource, model_module(existing), 200)
     end
   end
+
+  # A two-phase action reports which step failed. Validation errors use the same
+  # step pointers as a dry-run, because the step may write another resource.
+  defp respond_failed_step(conn, _resource, _existing, step, {:invalid, context}),
+    do: json(conn, 422, %{errors: step_errors({step, context.changeset})})
+
+  defp respond_failed_step(conn, resource, existing, _step, {:not_authorized, _context} = result),
+    do: respond(result, conn, resource, model_module(existing), 200)
+
+  defp respond_failed_step(conn, resource, existing, _step, {:error, message} = result) when is_binary(message),
+    do: respond(result, conn, resource, model_module(existing), 200)
+
+  # Other reasons come from application steps and may hold internal terms.
+  defp respond_failed_step(conn, resource, existing, step, _reason),
+    do: respond({:error, "action step #{step} failed"}, conn, resource, model_module(existing), 200)
 
   defp primary_result(results, primary_model) do
     Enum.find_value(results, fn {_name, value} ->
@@ -93,7 +111,7 @@ defmodule Hawk.JsonApi.Controller.Actions do
               authority
             ])
 
-          render_dry_run(conn, changesets)
+          render_dry_run(conn, resource, changesets)
 
         metadata.build == nil ->
           json(
@@ -124,15 +142,31 @@ defmodule Hawk.JsonApi.Controller.Actions do
     end
   end
 
-  defp render_dry_run(conn, changesets) do
-    errors = Enum.flat_map(changesets, &dry_run_errors/1)
+  defp render_dry_run(conn, resource, changesets) do
+    # Commit stops at the first denied step; a dry-run can report all of them.
+    denials = Enum.flat_map(changesets, fn {_step, changeset} -> authorization_errors(changeset) end)
+    errors = Enum.flat_map(changesets, &step_errors/1)
 
-    if errors == [],
-      do: json(conn, 200, %{data: nil, meta: %{"dry-run": true}}),
-      else: json(conn, 422, %{errors: errors})
+    cond do
+      denials != [] ->
+        presentation = ControllerSupport.presentation(conn, resource)
+        json(conn, 403, %{errors: Enum.flat_map(denials, &Hawk.Errors.to_json_api(presentation, &1).errors)})
+
+      errors == [] ->
+        json(conn, 200, %{data: nil, meta: %{"dry-run": true}})
+
+      true ->
+        json(conn, 422, %{errors: errors})
+    end
   end
 
-  defp dry_run_errors({step, changeset}) do
+  defp authorization_errors(changeset) do
+    for {_field, {message, opts}} <- changeset.errors, opts[:validation] == :authorization do
+      Hawk.Error.not_authorized(message)
+    end
+  end
+
+  defp step_errors({step, changeset}) do
     changeset
     |> Ecto.Changeset.traverse_errors(&error_detail/1)
     |> Enum.flat_map(fn {field, messages} ->
@@ -150,8 +184,11 @@ defmodule Hawk.JsonApi.Controller.Actions do
   end
 
   defp error_detail({message, opts}) do
+    # Interpolate only what the message uses: other opts may hold terms, such as
+    # composite Ecto types, that cannot be converted to a string.
     Enum.reduce(opts, message, fn {key, value}, acc ->
-      String.replace(acc, "%{#{key}}", to_string(value), global: false)
+      placeholder = "%{#{key}}"
+      if String.contains?(acc, placeholder), do: String.replace(acc, placeholder, to_string(value)), else: acc
     end)
   end
 

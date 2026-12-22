@@ -58,6 +58,26 @@ defmodule Hawk.LiveViewActionTest do
     assert Repo.get!(Course, course.id).title == "Math (graded)"
   end
 
+  test "a role that cannot write is denied while validating and on commit" do
+    school = insert(:school)
+    student = insert(:student, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: insert(:teacher, school_id: school.id).id)
+    authority = Authority.new(:student, student.id, scopes: %{school_id: school.id, student_id: student.id})
+    params = %{"score" => 7, "student_id" => student.id}
+    denial = "You are not allowed to create this grade."
+
+    {:noreply, validated} =
+      LiveView.hawk_validate_action(socket(), Videdal.Courses, "submit-grade", course, params, authority: authority)
+
+    assert {^denial, [validation: :authorization]} = validated.assigns.hawk_action_changesets.grade.errors[:base]
+
+    {:noreply, committed} =
+      LiveView.hawk_action(socket(), Videdal.Courses, "submit-grade", course, params, authority: authority)
+
+    assert committed.assigns.hawk_error == %{base: [denial]}
+    assert Repo.all(Grade) == []
+  end
+
   test "hawk_action surfaces invalid params without partial commits" do
     school = insert(:school)
     teacher = insert(:teacher, school_id: school.id)

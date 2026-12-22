@@ -448,7 +448,7 @@ end
 defmodule Videdal.Controllers.CoursesControllerDryRunTest do
   use Videdal.DatabaseCase, async: true
 
-  import Hawk.TestConn, only: [conn: 1]
+  import Hawk.TestConn, only: [conn: 1, resp: 1]
 
   alias Hawk.Authority
   alias Videdal.Controllers.CoursesController
@@ -473,6 +473,57 @@ defmodule Videdal.Controllers.CoursesControllerDryRunTest do
     assert %{"errors" => errors} = Jason.decode!(conn.resp_body)
     assert Enum.any?(errors, &String.contains?(&1["source"]["pointer"], "student_id"))
     assert Repo.all(Grade) == []
+    assert Repo.get!(Course, course.id).title == "Math"
+  end
+
+  test "submit-grade is denied in both commit and dry-run modes for a role that cannot write" do
+    school = insert(:school)
+    teacher = insert(:teacher, school_id: school.id)
+    student = insert(:student, school_id: school.id)
+    course = insert(:course, school_id: school.id, teacher_id: teacher.id, title: "Math")
+    authority = Authority.new(:student, student.id, scopes: %{school_id: school.id, student_id: student.id})
+
+    responses =
+      for dry_run <- [false, true] do
+        response =
+          CoursesController.hawk_action(conn(authority), %{
+            "id" => course.id,
+            "action" => "submit-grade",
+            "dry-run" => dry_run,
+            "meta" => %{"score" => 7, "student_id" => student.id}
+          })
+
+        assert response.status == 403
+        resp(response)
+      end
+
+    # Commit stops at the first denied step; the dry-run reports every one.
+    assert [%{errors: [denied]}, %{errors: denials}] = responses
+    assert denied.detail == "You are not allowed to create this grade."
+    assert denied in denials
+    assert "You are not allowed to update this course." in Enum.map(denials, & &1.detail)
+    assert Repo.all(Grade) == []
+  end
+
+  test "submit-grade reports the same validation errors in commit and dry-run modes" do
+    course = insert(:course, title: "Math")
+
+    responses =
+      for dry_run <- [false, true] do
+        response =
+          CoursesController.hawk_action(conn(@authority), %{
+            "id" => course.id,
+            "action" => "submit-grade",
+            "dry-run" => dry_run,
+            "meta" => %{"score" => "abc", "student_id" => insert(:student).id}
+          })
+
+        assert response.status == 422
+        resp(response)
+      end
+
+    assert [same, same] = responses
+    assert [%{detail: "is invalid", source: %{pointer: "/data/grade/score"}}] = same.errors
     assert Repo.get!(Course, course.id).title == "Math"
   end
 

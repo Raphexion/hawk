@@ -599,6 +599,9 @@ defmodule Hawk.LiveView do
       {:not_authorized, _context} = result ->
         {:noreply, assign(socket, :hawk_error, live_error(result))}
 
+      {:error, _name, {kind, _context} = reason, _prior} when kind in [:invalid, :not_authorized] ->
+        {:noreply, assign(socket, :hawk_error, live_error(reason))}
+
       {:error, name, reason, _prior} ->
         {:noreply, assign(socket, :hawk_error, %{base: ["action step #{inspect(name)} failed: #{inspect(reason)}"]})}
 

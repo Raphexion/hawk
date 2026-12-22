@@ -121,7 +121,10 @@ defmodule Hawk.Writer.RelationshipAuthorization do
     else
       context
       |> MutationContext.validate_policy(fn _ -> false end)
-      |> Map.update!(:changeset, &Changeset.add_error(&1, :base, "related records are not accessible"))
+      |> Map.update!(
+        :changeset,
+        &Changeset.add_error(&1, :base, "related records are not accessible", validation: :authorization)
+      )
     end
   end
 end
