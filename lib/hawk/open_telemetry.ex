@@ -30,6 +30,21 @@ defmodule Hawk.OpenTelemetry do
   `Hawk.Telemetry`. Crashes and results of `:error` mark the span as failed.
   A denied or invalid request does not, because the application did its job.
 
+  ## LiveView
+
+  An open LiveView makes no web requests, so Hawk also creates a span around `mount`,
+  `handle_params` and `handle_event`, in every LiveView and live component. It is
+  named after the view and the event, such as `hawk.live MyAppWeb.CourseLive save`,
+  and is the parent of the reads and writes that the callback makes. It has
+  `hawk.view`, `hawk.operation` (the callback), `hawk.event`, `hawk.component` and
+  `hawk.live_action`, and never params, the session, the address or assigns.
+
+  The browser sends the event's name. One that is not made of at most 64 letters,
+  digits, `_`, `-`, `.` and `:` is recorded as `[unknown event]`.
+
+  LiveView announces no other callbacks. Work in `handle_info`, `start_async` and
+  `assign_async` starts its own trace.
+
   Sampling, export and storage belong to the application's OpenTelemetry
   configuration.
   """
@@ -48,8 +63,22 @@ defmodule Hawk.OpenTelemetry do
     :action,
     :filters,
     :includes,
-    :steps
+    :steps,
+    :view,
+    :component,
+    :event,
+    :live_action
   ]
+
+  # Phoenix.LiveView emits these around its callbacks, also when Hawk is not involved.
+  @live_events for event <- [
+                     [:live_view, :mount],
+                     [:live_view, :handle_params],
+                     [:live_view, :handle_event],
+                     [:live_component, :handle_event]
+                   ],
+                   phase <- [:start, :stop, :exception],
+                   do: [:phoenix | event] ++ [phase]
 
   @doc """
   Starts creating spans, unless the application turned tracing off.
@@ -78,7 +107,7 @@ defmodule Hawk.OpenTelemetry do
   defp config_error, do: {:error, "config :hawk, :tracing must be true, false or [hide: [names]]"}
 
   defp attach do
-    case :telemetry.attach_many(@handler_id, Hawk.Telemetry.events(), &__MODULE__.handle_event/4, nil) do
+    case :telemetry.attach_many(@handler_id, Hawk.Telemetry.events() ++ @live_events, &__MODULE__.handle_event/4, nil) do
       :ok -> :ok
       {:error, :already_exists} -> :ok
     end
@@ -117,6 +146,35 @@ defmodule Hawk.OpenTelemetry do
         :ok
     end
   end
+
+  def handle_event([:phoenix, _kind, callback, phase], measurements, metadata, config),
+    do: handle_event([:hawk, :live, phase], measurements, live_metadata(callback, metadata), config)
+
+  # Only names. The params, session, address and assigns hold what the visitor sent.
+  defp live_metadata(callback, %{socket: socket} = metadata) do
+    %{
+      telemetry_span_context: metadata.telemetry_span_context,
+      operation: callback,
+      view: socket.view,
+      component: metadata[:component],
+      event: event_name(metadata),
+      live_action: live_action(socket.assigns),
+      exception: Hawk.Telemetry.exception(metadata[:kind], metadata[:reason])
+    }
+  end
+
+  # The browser sends the event's name, so it can be any value.
+  defp event_name(%{event: event}) do
+    if is_binary(event) and event =~ ~r/\A[\w.:-]{1,64}\z/, do: event, else: "[unknown event]"
+  end
+
+  defp event_name(_metadata), do: nil
+
+  defp live_action(%{live_action: action}) when is_atom(action), do: action
+  defp live_action(_assigns), do: nil
+
+  defp span_name(:live, %{view: view} = metadata),
+    do: "hawk.live #{inspect(view)} #{metadata.event || metadata.operation}"
 
   defp span_name(name, %{model: model, operation: operation}), do: "hawk.#{name} #{inspect(model)} #{operation}"
   defp span_name(name, %{operation: operation}), do: "hawk.#{name} #{operation}"

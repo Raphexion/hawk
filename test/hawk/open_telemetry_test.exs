@@ -99,6 +99,76 @@ defmodule Hawk.OpenTelemetryTest do
     assert {:status, :error, ""} = span(span, :status)
   end
 
+  describe "LiveView" do
+    test "a click is the parent of the reads and writes it causes", context do
+      live([:live_view, :handle_event], %{event: "save", params: %{"title" => "private"}}, fn ->
+        Courses.update(context.course, %{title: "Art"}, context.admin)
+      end)
+
+      spans = spans(2)
+      live = spans["hawk.live MyAppWeb.CourseLive save"]
+      write = spans["hawk.write Videdal.Course update"]
+      assert span(write, :parent_span_id) == span(live, :span_id)
+
+      assert attributes(live) == %{
+               "hawk.view": "MyAppWeb.CourseLive",
+               "hawk.operation": "handle_event",
+               "hawk.event": "save",
+               "hawk.live_action": "edit"
+             }
+
+      refute inspect(spans, limit: :infinity) =~ "private"
+    end
+
+    test "opening a page and changing its address are named after the callback", %{admin: admin} do
+      private = %{params: %{"token" => "private"}, uri: "https://example.com/private", session: %{"a" => "private"}}
+
+      for callback <- [:mount, :handle_params] do
+        live([:live_view, callback], private, fn -> Courses.all(authority: admin) end)
+        spans = spans(2)
+        live = spans["hawk.live MyAppWeb.CourseLive #{callback}"]
+        assert span(spans["hawk.read Videdal.Course all"], :parent_span_id) == span(live, :span_id)
+        refute inspect(spans, limit: :infinity) =~ "private"
+      end
+    end
+
+    test "a component's click names the component" do
+      live([:live_component, :handle_event], %{component: MyAppWeb.GradeForm, event: "grade:save", params: %{}})
+      span = spans(1)["hawk.live MyAppWeb.CourseLive grade:save"]
+      assert %{"hawk.component": "MyAppWeb.GradeForm", "hawk.event": "grade:save"} = attributes(span)
+    end
+
+    test "an event name that no developer would write is not recorded" do
+      # The browser sends the name, so it can hold anything.
+      for event <- ["someone@example.com", "a b", "", String.duplicate("a", 65), "save\n", 42] do
+        live([:live_view, :handle_event], %{event: event, params: %{}})
+        span = spans(1)["hawk.live MyAppWeb.CourseLive [unknown event]"]
+        assert attributes(span)[:"hawk.event"] == "[unknown event]"
+      end
+    end
+
+    test "a crash marks the span as failed without its message" do
+      before = :otel_ctx.get_current()
+
+      assert_raise RuntimeError, fn ->
+        live([:live_view, :handle_event], %{event: "save", params: %{}}, fn -> raise "private" end)
+      end
+
+      [span] = Map.values(spans(1))
+      assert {:status, :error, ""} = span(span, :status)
+      assert %{"exception.type": "RuntimeError"} = attributes(span)
+      refute inspect(span) =~ "private"
+      assert :otel_ctx.get_current() == before
+    end
+
+    # What Phoenix.LiveView emits around its callbacks.
+    defp live(event, metadata, fun \\ fn -> :ok end) do
+      socket = %Phoenix.LiveView.Socket{view: MyAppWeb.CourseLive, assigns: %{__changed__: %{}, live_action: :edit}}
+      metadata = Map.put(metadata, :socket, socket)
+      :telemetry.span([:phoenix | event], metadata, fn -> {fun.(), metadata} end)
+    end
+  end
+
   test "spans start with Hawk, unless the application turns tracing off", %{admin: admin} do
     # Nothing in this file set tracing up: Hawk did when it started.
     Courses.all(authority: admin)

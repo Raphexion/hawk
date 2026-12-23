@@ -242,8 +242,9 @@ defmodule Hawk.Telemetry do
 
   defp actor(_missing), do: %{role: nil}
 
-  defp exception(:error, reason), do: Exception.normalize(:error, reason, []).__struct__
-  defp exception(_kind, _reason), do: nil
+  @doc false
+  def exception(:error, reason), do: Exception.normalize(:error, reason, []).__struct__
+  def exception(_kind, _reason), do: nil
 
   # The top frame of a FunctionClauseError holds the arguments themselves.
   defp without_arguments(stacktrace) do

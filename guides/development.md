@@ -29,6 +29,17 @@ hawk.request MyApp.Grade update     role=teacher  status=403  denied_by=policy  
 └─ hawk.write MyApp.Grade update    result=not_authorized  denied_by=policy
 ```
 
+An open LiveView makes no web requests, so Hawk also traces opening a page, changing
+its address and every event, with the reads and writes each one causes:
+
+```text
+hawk.live MyAppWeb.GradeLive save   operation=handle_event  live_action=edit
+└─ hawk.write MyApp.Grade update    result=ok
+```
+
+These spans carry the names of views, components and events. Keep values out of event
+names: write `phx-click="delete" phx-value-id={id}`, not `phx-click={"delete-#{id}"}`.
+
 A request span has what you need on its own: who called, which record, the result,
 and why it was refused or which fields were invalid.
 

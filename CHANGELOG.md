@@ -206,6 +206,11 @@ updating it to belong to themselves.
   `:telemetry` events (`Hawk.Telemetry`) and OpenTelemetry spans
   (`Hawk.OpenTelemetry`). Names and metadata may still change until an application
   has used them in production.
+- Hawk traces LiveViews: `mount`, `handle_params` and every event become the parent
+  span of the reads and writes they cause, such as `hawk.live MyAppWeb.CourseLive save`.
+  Apps that are traced get this by updating, with nothing to change. Check that no
+  `phx-click`, `phx-submit` or `JS.push` puts a value in the event's name, and remove
+  `opentelemetry_phoenix`'s LiveView spans if you have them, or both appear.
 - `use Hawk.Model, hide_from_traces: [...]` keeps a model's ids out of traces.
 - Policies accept scoped write rules: `write do role(:teacher, scopes: [...]) end`
   uses the same reader filters as `read do`, including filters that join other
