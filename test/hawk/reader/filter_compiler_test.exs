@@ -200,6 +200,6 @@ defmodule Hawk.Reader.FilterCompilerTest do
 
     assert_raise Hawk.InputError, fn -> compile.(parse) end
     assert_raise Hawk.InputError, fn -> compile.(fn {:eq, value} -> String.to_integer(value) end) end
-    assert_raise KeyError, fn -> compile.(fn _value -> Map.fetch!(%{}, :missing) end) end
+    assert_raise KeyError, fn -> compile.(fn value -> Map.fetch!(Map.new([{value, 1}]), :missing) end) end
   end
 end

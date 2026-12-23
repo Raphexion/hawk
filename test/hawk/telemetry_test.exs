@@ -19,6 +19,8 @@ end
 defmodule Hawk.TelemetryTest.Redacted do
   use Ecto.Schema
 
+  # Protocols are already consolidated when tests compile.
+  @derive_inspect_for_redacted_fields false
   @primary_key {:id, :binary_id, redact: true}
   schema("redacted", do: field(:name, :string))
 end
