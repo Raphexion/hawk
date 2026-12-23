@@ -172,8 +172,9 @@ until the app installs an OpenTelemetry SDK.
 - **Change:** run `mix deps.get`, and add `config :hawk, :tracing, true` to
   `config/config.exs`. Traces include record ids, the caller's id and `*_id` scopes;
   to keep some out see "Privacy" in `Hawk.Telemetry`. To use the traces, follow
-  "Tracing" in `guides/development.md`, including the plug that hides the query
-  string from the web server's own span.
+  "Tracing" in `guides/development.md`, including the span
+  processor: without it, web server and Ecto spans contain login tokens, query
+  strings and database error messages.
 - **Check:** `mix hawk.validate && mix test`.
 
 #### Also check: handwritten ownership rules

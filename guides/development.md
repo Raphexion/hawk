@@ -47,20 +47,41 @@ Add the OpenTelemetry instrumentation for your web server and for Ecto to get th
 HTTP request above these spans and the SQL queries below them. Where traces are
 sent, how many are kept, and for how long is your application's configuration.
 
-Those spans follow their own rules. The web server's span records the query string,
-which contains filter values such as `filter[name]=…`. Replace it in a plug placed
-before the router:
+Those spans follow their own rules, and they do hold private values. The web server
+records the full path, which may contain a login token or an invite, the query string
+and the caller's address. Ecto records database error messages, which quote the row.
+Clean every span in one place before it is exported, with a span processor that wraps
+the SDK's own:
 
 ```elixir
-defp hide_query_values(conn, _opts) do
-  if conn.query_string != "" do
-    OpenTelemetry.Tracer.current_span_ctx()
-    |> OpenTelemetry.Span.set_attribute(:"url.query", "[hidden]")
+# config/config.exs, with the exporter set in config/runtime.exs
+config :opentelemetry, processors: [{MyAppWeb.Tracing.Processor, %{exporter: :none}}]
+
+defmodule MyAppWeb.Tracing.Processor do
+  @behaviour :otel_span_processor
+
+  require Record
+  Record.defrecordp(:span, Record.extract(:span, from_lib: "opentelemetry/include/otel_span.hrl"))
+
+  def start_link(config), do: :otel_batch_processor.start_link(config)
+  defdelegate on_start(ctx, span, config), to: :otel_batch_processor
+  defdelegate force_flush(config), to: :otel_batch_processor
+
+  def on_end(span, config) do
+    span |> clean() |> :otel_batch_processor.on_end(config)
+  rescue
+    _error -> :dropped
   end
 
-  conn
+  # clean/1: for spans of kind :server, keep an allow list of attributes and replace
+  # the path with its route (Phoenix.Router.route_info/4). For all spans, empty the
+  # status message and the events.
 end
 ```
+
+Also set `OpentelemetryBandit.setup(public_endpoint: true)`, so that callers cannot
+decide what is traced, and use a sampler that drops health checks and static files.
+Otherwise they outnumber the real requests.
 
 Useful questions to start with: which `hawk.model` and `hawk.operation` are slow,
 which `hawk.role` gets `not_authorized`, which requests end as `invalid`, and whether
