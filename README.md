@@ -12,7 +12,8 @@ Policy-safe Ecto resources shared by JSON:API and Phoenix LiveView.
 
 Hawk connects models, policies, readers, writers, and adapters through one resource
 contract. Declare access rules once; use the same resource from controllers,
-LiveViews, and background jobs. OpenAPI descriptions and contract tests build on
+LiveViews, and background jobs. Every operation is traced, from the request or click
+down to its reads and writes. OpenAPI descriptions and contract tests build on
 those declarations.
 
 Your application owns its Repo, migrations, authentication, supervision tree, and

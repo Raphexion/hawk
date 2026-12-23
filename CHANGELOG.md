@@ -194,7 +194,7 @@ updating it to belong to themselves.
   write and readonly authorities never, so neither needs a rule. First compare the
   reader's filter with the old query: a filter may be stricter, for example by
   leaving out deleted owners. Otherwise keep the function and check the stored
-  `context.model` as well.
+  `context.model` as well. When both have the same parent, look it up only once.
 - **Check:** for each resource, test that an outsider cannot update a record to point
   at their own parent, that an owner cannot give one away, and that a move within
   the caller's scope still works.

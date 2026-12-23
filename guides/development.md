@@ -40,6 +40,9 @@ hawk.live MyAppWeb.GradeLive save   operation=handle_event  live_action=edit
 These spans carry the names of views, components and events. Keep values out of event
 names: write `phx-click="delete" phx-value-id={id}`, not `phx-click={"delete-#{id}"}`.
 
+Phoenix does not announce `handle_info`, `start_async` or `assign_async`, so reads made
+there start a trace of their own.
+
 A request span has what you need on its own: who called, which record, the result,
 and why it was refused or which fields were invalid.
 
@@ -91,12 +94,23 @@ end
 ```
 
 Also set `OpentelemetryBandit.setup(public_endpoint: true)`, so that callers cannot
-decide what is traced, and use a sampler that drops health checks and static files.
-Otherwise they outnumber the real requests.
+decide what is traced, and use a sampler that drops health checks, static files and
+the paths of web sockets, such as `/live/websocket`. Otherwise they outnumber the real
+requests.
+
+Two things to expect:
+
+- The exporter may log `OTLP exporter failed to initialize` once at startup. It tries
+  again a few seconds later.
+- The batch processor exports in the background and drops spans when it is full. A test
+  that reads spans must first send a marker span, again and again until one arrives, or
+  it also receives the spans of earlier tests.
 
 Useful questions to start with: which `hawk.model` and `hawk.operation` are slow,
 which `hawk.role` gets `not_authorized`, which requests end as `invalid`, and whether
-a problem follows one `enduser.id` or `hawk.scopes.school_id`.
+a problem follows one `enduser.id` or `hawk.scopes.school_id`. Under a slow `hawk.live`
+or `hawk.request`, look for the same query repeated: a page that loads everything again
+after each change, or a handwritten policy that looks up the same parent twice.
 
 Traces can be sampled or lost. They are not an audit log: for a record of who
 changed what, use the writer's `:audit` hook, which runs in the write's transaction.

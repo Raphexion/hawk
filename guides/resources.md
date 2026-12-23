@@ -200,7 +200,9 @@ Things to know:
 - The check covers the row, not the records it points at. Use
   [`authorize_relationships`](#authorizing-writer-relationships) for those.
 - The check does not lock related rows. Keep database constraints for guarantees
-  that must hold under concurrent writes.
+  that must hold under concurrent writes. Hawk cannot lock a row before the validators
+  run either. A writer that needs this can pass its own module as `repo:`, which locks
+  and then validates again; those queries then run twice.
 - `write(roles: [...])` lets each role write every row. `mix hawk.validate`
   rejects it for a role whose reads are scoped. If that is intended, say so with
   `role(:name, :all)` in a block.
